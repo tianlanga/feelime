@@ -1,0 +1,63 @@
+name: Build Feelime Groups APK
+on:
+  push:
+    branches: [phrase-groups]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: github.repository == 'tianlanga/feelime' && github.ref == 'refs/heads/phrase-groups'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      FEELIME_APP_ID_SUFFIX: .groups
+      FEELIME_APK_VERSION_CODE: ${{ github.run_number }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Install pinned Android build tools
+        run: |
+          sdkmanager 'platforms;android-36' 'build-tools;36.0.0' 'ndk;28.0.13004108'
+          echo "FEELIME_NDK_HOME=$ANDROID_HOME/ndk/28.0.13004108" >> "$GITHUB_ENV"
+      - name: Prepare verified project assets
+        run: bash scripts/setup-assets.sh
+      - name: Build, test and verify signed APK
+        env:
+          KEYSTORE_B64: ${{ secrets.FEELIME_DEBUG_KEYSTORE_B64 }}
+          FEELIME_DEBUG_STORE_PASSWORD: ${{ secrets.FEELIME_DEBUG_STORE_PASSWORD }}
+          FEELIME_DEBUG_KEY_ALIAS: ${{ secrets.FEELIME_DEBUG_KEY_ALIAS }}
+          FEELIME_DEBUG_KEY_PASSWORD: ${{ secrets.FEELIME_DEBUG_KEY_PASSWORD }}
+          EXPECTED_CERT: 3e35e75975eecb4759f41ea95e69b1de9e00852b2ea6e2e5614c07a9e45d7f1a
+        run: |
+          set -euo pipefail
+          : "${KEYSTORE_B64:?}" "${FEELIME_DEBUG_STORE_PASSWORD:?}" "${FEELIME_DEBUG_KEY_ALIAS:?}" "${FEELIME_DEBUG_KEY_PASSWORD:?}"
+          umask 077
+          export FEELIME_DEBUG_KEYSTORE="$RUNNER_TEMP/feelime-groups.p12"
+          trap 'rm -f "$FEELIME_DEBUG_KEYSTORE"' EXIT
+          printf '%s' "$KEYSTORE_B64" | base64 --decode > "$FEELIME_DEBUG_KEYSTORE"
+          unset KEYSTORE_B64
+          keytool -list -keystore "$FEELIME_DEBUG_KEYSTORE" -alias "$FEELIME_DEBUG_KEY_ALIAS" -storepass:env FEELIME_DEBUG_STORE_PASSWORD >/dev/null
+          bash gradlew :app:assembleDirectDebug :app:testDirectDebugUnitTest -PfeelimeModels=thin --no-daemon
+          apk=app/build/outputs/apk/direct/debug/app-direct-debug.apk
+          bt="$ANDROID_HOME/build-tools/36.0.0"
+          "$bt/aapt2" dump badging "$apk" | sed -n '1p' > "$RUNNER_TEMP/apk-package.txt"
+          grep -F "name='com.feelime.ime.groups' versionCode='$FEELIME_APK_VERSION_CODE'" "$RUNNER_TEMP/apk-package.txt"
+          "$bt/apksigner" verify --print-certs "$apk" | tee "$RUNNER_TEMP/apk-cert.txt"
+          grep -Fx "Signer #1 certificate SHA-256 digest: $EXPECTED_CERT" "$RUNNER_TEMP/apk-cert.txt"
+          mkdir -p dist
+          cp "$apk" "dist/feelime-groups-${FEELIME_APK_VERSION_CODE}.apk"
+          (cd dist; sha256sum ./*.apk > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: feelime-groups-${{ github.run_number }}
+          path: dist/
+          if-no-files-found: error

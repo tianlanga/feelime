@@ -790,6 +790,16 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
     "\u5207\u6362\u8F93\u5165\u6CD5": "Switch input method",
     "\u526A\u8D34\u677F": "Clipboard",
     "\u5E38\u7528\u8BED": "Phrases",
+    "\u5168\u90E8\u77ED\u8BED": "All",
+    "\u672A\u5206\u7EC4": "Ungrouped",
+    "\u77ED\u8BED\u5206\u7EC4": "Phrase group",
+    "\u65B0\u5EFA\u5206\u7EC4": "New group",
+    "\u91CD\u547D\u540D\u5206\u7EC4": "Rename group",
+    "\u5220\u9664\u5206\u7EC4": "Delete group",
+    "\u786E\u8BA4\u5220\u9664\u5206\u7EC4\uFF08\u4FDD\u7559\u77ED\u8BED\uFF09": "Delete group (keep phrases)?",
+    "\u8F93\u5165\u5206\u7EC4\u540D\u79F0": "Enter group name",
+    "\u8FD9\u6761\u77ED\u8BED\u5DF2\u5728\u5176\u4ED6\u5206\u7EC4\uFF0C\u8BF7\u7F16\u8F91\u539F\u6761\u76EE\u79FB\u7EC4": "Phrase exists in another group. Edit the original to move it.",
+    "\u672A\u80FD\u4FDD\u5B58\uFF0C\u8BF7\u68C0\u67E5\u5206\u7EC4\u540D\u79F0\u548C\u77ED\u8BED\u662F\u5426\u91CD\u590D": "Could not save. Check for duplicate group names or phrases.",
     "\u8BED\u97F3\u8F93\u5165": "Voice input",
     "\u6536\u8D77\u952E\u76D8": "Hide keyboard",
     "\u53D6\u6D88\u7EC4\u5408": "Clear composition",
@@ -858,7 +868,7 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
     });
   }
   __name(translateStaticUi, "translateStaticUi");
-  const KEYBOARD_VERSION = "3.76.15";
+  const KEYBOARD_VERSION = "3.76.16";
   const PAIR_OPEN_SYMBOLS = /* @__PURE__ */ new Set(["(", "\uFF08", "[", "\u3010", "{", "\u300A", "\u300C", "\u300E"]);
   const EXCLUSIVE_VIEWS = {
     settings: { el: "settingsPanel", openClass: "open", close: "closeSettingsPanel", returnField: "settingsReturnLayer" },
@@ -11737,7 +11747,67 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
         btn.textContent = t("\u6E05\u7A7A");
       }
     }
+    favoriteGroupId() {
+      var _a;
+      const active = this.favoriteGroup;
+      if (active === "" || ((_a = this.favoriteGroups) == null ? void 0 : _a.some((group) => group.id === active))) return active;
+      return null;
+    }
+    renderFavoriteGroups() {
+      const bar = document.getElementById("favoriteGroupBar");
+      bar.hidden = this.panelTab !== "favorites" || !this.favoriteGroups;
+      if (bar.hidden) return;
+      const chips = document.getElementById("favoriteGroupChips");
+      chips.replaceChildren();
+      const active = this.favoriteGroupId();
+      const add = /* @__PURE__ */ __name((label, click, selected) => {
+        const button = document.createElement("button");
+        button.className = "kaomoji-chip";
+        button.textContent = label;
+        if (selected != null) {
+          button.classList.toggle("active", selected);
+          button.setAttribute("aria-pressed", String(selected));
+        }
+        button.addEventListener("click", click);
+        chips.append(button);
+      }, "add");
+      [[null, t("\u5168\u90E8\u77ED\u8BED")], ["", t("\u672A\u5206\u7EC4")], ...this.favoriteGroups.map((g) => [g.id, g.name])].forEach(([id, label]) => add(label, () => {
+        this.closeItemMenu();
+        this.favoriteGroup = id;
+        this.confirmFavoriteGroupDelete = null;
+        document.getElementById("panelList").scrollTop = 0;
+        this.renderPanel();
+      }, id === active));
+      add(t("\u65B0\u5EFA\u5206\u7EC4"), () => this.openFavoriteGroupEditor(null));
+      const group = this.favoriteGroups.find((g) => g.id === active);
+      if (group) {
+        add(t("\u91CD\u547D\u540D\u5206\u7EC4"), () => this.openFavoriteGroupEditor(group));
+        add(t(this.confirmFavoriteGroupDelete === group.id ? "\u786E\u8BA4\u5220\u9664\u5206\u7EC4\uFF08\u4FDD\u7559\u77ED\u8BED\uFF09" : "\u5220\u9664\u5206\u7EC4"), () => {
+          if (this.confirmFavoriteGroupDelete !== group.id) {
+            this.confirmFavoriteGroupDelete = group.id;
+            this.renderFavoriteGroups();
+            return;
+          }
+          this.confirmFavoriteGroupDelete = null;
+          this.favoriteGroup = null;
+          this.call(() => Native.favoritesChangeGroup(group.id, "", true, this.token));
+          this.renderPanel();
+        });
+      }
+    }
+    openFavoriteGroupEditor(group) {
+      if (this.phraseCardOpen()) return;
+      this.openPanelEditor(null, "favorite-group");
+      this.favoriteGroupDraft = group;
+      const input = document.getElementById("phraseCardInput");
+      input.value = (group == null ? void 0 : group.name) || "";
+      this.rememberPanelSelection(input);
+      this.reportPanelSelection();
+      this.renderPanelEditorLabels();
+      this.placePhraseCard();
+    }
     renderPanel() {
+      this.renderFavoriteGroups();
       document.getElementById("panelUndoDelete").hidden = this.panelTab !== "clipboard" || !this.clipboardCanUndo;
       const list = document.getElementById("panelList");
       if (this.panelTab === "kaomoji") {
@@ -11748,7 +11818,8 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
       const scrollTop = list.scrollTop;
       list.replaceChildren();
       const layer = document.getElementById("panelLayer");
-      const items = this.panelTab === "clipboard" ? this.clipboardItems : this.favoriteItems;
+      const groupId = this.favoriteGroupId();
+      const items = this.panelTab === "clipboard" ? this.clipboardItems : groupId == null ? this.favoriteItems : this.favoriteItems.filter((item) => item.groupId === groupId);
       empty.hidden = items.length > 0;
       if (items.length) delete layer.dataset.empty;
       else layer.dataset.empty = "1";
@@ -11831,6 +11902,10 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
         more.addEventListener("click", () => this.openItemMenu(item, more));
         row.append(handle, preview, more);
         this.bindListDrag(row, list, ".panel-item", "itemId", (order) => {
+          if (groupId != null) {
+            this.call(() => Native.favoritesReorderGroup(groupId, JSON.stringify(order), this.token));
+            return;
+          }
           order.forEach((id, index) => {
             var _a;
             if (((_a = (this.favoriteItems || [])[index]) == null ? void 0 : _a.id) !== id) {
@@ -12049,7 +12124,16 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
       const clip = this.editorMode === "clipboard";
       document.getElementById("phraseCardClose").hidden = !clip;
       const title = document.getElementById("phraseCardTitle");
-      title.textContent = t(clip ? "\u7F16\u8F91\u526A\u8D34\u677F" : this.panelEditItem ? "\u7F16\u8F91\u5E38\u7528\u8BED" : "\u6DFB\u52A0\u5E38\u7528\u8BED");
+      const groupEditor = this.editorMode === "favorite-group";
+      const titleKey = clip ? "\u7F16\u8F91\u526A\u8D34\u677F" : groupEditor ? this.favoriteGroupDraft ? "\u91CD\u547D\u540D\u5206\u7EC4" : "\u65B0\u5EFA\u5206\u7EC4" : this.panelEditItem ? "\u7F16\u8F91\u5E38\u7528\u8BED" : "\u6DFB\u52A0\u5E38\u7528\u8BED";
+      title.textContent = t(titleKey);
+      const phrase = document.getElementById("phraseCardInput");
+      const inputLabel = groupEditor ? "\u8F93\u5165\u5206\u7EC4\u540D\u79F0" : "\u8F93\u5165\u5E38\u7528\u5185\u5BB9";
+      phrase.placeholder = t(inputLabel);
+      phrase.setAttribute("data-i18n-placeholder", inputLabel);
+      phrase.setAttribute("aria-label", t(groupEditor ? inputLabel : "\u5E38\u7528\u8BED\u5185\u5BB9"));
+      phrase.setAttribute("data-i18n-aria-label", groupEditor ? inputLabel : "\u5E38\u7528\u8BED\u5185\u5BB9");
+      phrase.maxLength = groupEditor ? 32 : 200;
       const save = document.getElementById("phraseCardSave");
       const cancel = document.getElementById("phraseCardCancel");
       cancel.textContent = t(clip ? "\u7C98\u8D34" : "\u53D6\u6D88");
@@ -12057,7 +12141,7 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
       cancel.setAttribute("data-i18n", clip ? "\u7C98\u8D34" : "\u53D6\u6D88");
       cancel.setAttribute("data-i18n-aria-label", clip ? "\u7C98\u8D34" : "\u53D6\u6D88");
       save.disabled = !!this.clipboardEditPending;
-      title.setAttribute("data-i18n", clip ? "\u7F16\u8F91\u526A\u8D34\u677F" : this.panelEditItem ? "\u7F16\u8F91\u5E38\u7528\u8BED" : "\u6DFB\u52A0\u5E38\u7528\u8BED");
+      title.setAttribute("data-i18n", titleKey);
       save.parentElement.insertBefore(clip ? save : cancel, clip ? cancel : save);
     }
     onClipboardEdited(payload) {
@@ -12078,7 +12162,7 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
       this.customEditRow = null;
       this.editorReturn = null;
       this.closeItemMenu();
-      this.editorMode = kind === "clipboard" ? "clipboard" : null;
+      this.editorMode = kind === "favorites" ? null : kind;
       this.clipboardEditPending = null;
       const card = document.getElementById("phraseCard");
       card.dataset.editor = kind;
@@ -12086,6 +12170,16 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
       document.getElementById("clipboardCardInput").hidden = kind !== "clipboard";
       const code = document.getElementById("phraseCardCode");
       this.renderPanelEditorLabels();
+      const groupSelect = document.getElementById("phraseCardGroup");
+      document.getElementById("phraseCardGroupRow").hidden = kind !== "favorites" || !this.favoriteGroups;
+      groupSelect.replaceChildren();
+      [{ id: "", name: t("\u672A\u5206\u7EC4") }, ...this.favoriteGroups || []].forEach((group) => {
+        const option = document.createElement("option");
+        option.value = group.id;
+        option.textContent = group.name;
+        groupSelect.append(option);
+      });
+      groupSelect.value = (item ? item.groupId : this.favoriteGroupId()) || "";
       input.value = item ? item.text : "";
       code.value = item && item.code || "";
       input.__imeDeleteSnapshot = null;
@@ -12170,6 +12264,7 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
       this.finishSavePanelEditor();
     }
     finishSavePanelEditor() {
+      var _a;
       if (this.editorMode === "clipboard") {
         const text2 = document.getElementById("clipboardCardInput").value;
         if (!text2) return this.showToast(t("\u8BF7\u586B\u5199\u526A\u8D34\u677F\u5185\u5BB9"));
@@ -12199,6 +12294,27 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
       const text = input.value.trim();
       const code = codeEl.value.trim();
       if (!text) return;
+      if (this.editorMode === "favorite-group") {
+        this.call(() => {
+          var _a2;
+          return Native.favoritesChangeGroup(((_a2 = this.favoriteGroupDraft) == null ? void 0 : _a2.id) || "", text, false, this.token);
+        });
+        this.favoriteGroupDraft = null;
+        this.closePanelEditor();
+        return;
+      }
+      if (this.favoriteGroups) {
+        const id = ((_a = this.panelEditItem) == null ? void 0 : _a.id) || "";
+        const groupId = document.getElementById("phraseCardGroup").value || "";
+        if (this.favoriteItems.some((item) => item.id !== id && item.text === text && item.groupId !== groupId)) {
+          this.showToast(t("\u8FD9\u6761\u77ED\u8BED\u5DF2\u5728\u5176\u4ED6\u5206\u7EC4\uFF0C\u8BF7\u7F16\u8F91\u539F\u6761\u76EE\u79FB\u7EC4"));
+          return;
+        }
+        this.call(() => Native.favoritesSaveGrouped(id, text, code, rank, groupId, this.token));
+        this.panelEditItem = null;
+        this.closePanelEditor();
+        return;
+      }
       if (this.panelEditItem) {
         const id = this.panelEditItem.id;
         if (text !== this.panelEditItem.text || code !== (this.panelEditItem.code || "") || rank !== (this.panelEditItem.rank || 1)) {
@@ -12226,7 +12342,14 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
         });
         menu.append(button);
       }, "build");
-      build(t("\u7F6E\u9876"), "", () => this.call(() => Native.favoritesMove(item.id, 0, this.token)));
+      build(t("\u7F6E\u9876"), "", () => {
+        const groupId = this.favoriteGroupId();
+        if (groupId == null) this.call(() => Native.favoritesMove(item.id, 0, this.token));
+        else {
+          const ids = [item.id, ...this.favoriteItems.filter((row) => row.groupId === groupId && row.id !== item.id).map((row) => row.id)];
+          this.call(() => Native.favoritesReorderGroup(groupId, JSON.stringify(ids), this.token));
+        }
+      });
       build(t("\u7F16\u8F91"), "", () => this.openPanelEditor(item));
       build(t("\u5220\u9664"), "danger", () => this.call(() => Native.removeFavorite(item.id, this.token)));
       menu.classList.add("open");
@@ -12427,7 +12550,10 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
       }
     }
     onFavorites(payload) {
+      this.favoriteGroups = Array.isArray(payload.groups) ? payload.groups : null;
+      const groupIds = new Set((this.favoriteGroups || []).map((group) => group.id));
       this.favoriteItems = (payload.items || []).map((item) => ({
+        groupId: groupIds.has(item.groupId) ? item.groupId : "",
         id: String(item.id),
         text: String(item.text),
         time: Number(item.time) || 0,
@@ -13356,6 +13482,7 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
     onClipboard: /* @__PURE__ */ __name((payload) => keyboard.onClipboard(payload), "onClipboard"),
     onClipboardEdited: /* @__PURE__ */ __name((payload) => keyboard.onClipboardEdited(payload), "onClipboardEdited"),
     onFavorites: /* @__PURE__ */ __name((payload) => keyboard.onFavorites(payload), "onFavorites"),
+    onFavoriteGroupError: /* @__PURE__ */ __name(() => keyboard.showToast(t("\u672A\u80FD\u4FDD\u5B58\uFF0C\u8BF7\u68C0\u67E5\u5206\u7EC4\u540D\u79F0\u548C\u77ED\u8BED\u662F\u5426\u91CD\u590D")), "onFavoriteGroupError"),
     onStoresRestored: /* @__PURE__ */ __name((stores) => keyboard.onStoresRestored(stores), "onStoresRestored"),
     onPanelCommit: /* @__PURE__ */ __name((payload) => keyboard.onPanelCommit(payload), "onPanelCommit"),
     onPanelDelete: /* @__PURE__ */ __name((payload) => keyboard.onPanelDelete(payload), "onPanelDelete"),

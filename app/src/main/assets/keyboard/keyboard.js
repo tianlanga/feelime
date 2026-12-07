@@ -448,6 +448,16 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
         "切换输入法": "Switch input method",
         "剪贴板": "Clipboard",
         "常用语": "Phrases",
+        "全部短语": "All",
+        "未分组": "Ungrouped",
+        "短语分组": "Phrase group",
+        "新建分组": "New group",
+        "重命名分组": "Rename group",
+        "删除分组": "Delete group",
+        "确认删除分组（保留短语）": "Delete group (keep phrases)?",
+        "输入分组名称": "Enter group name",
+        "这条短语已在其他分组，请编辑原条目移组": "Phrase exists in another group. Edit the original to move it.",
+        "未能保存，请检查分组名称和短语是否重复": "Could not save. Check for duplicate group names or phrases.",
         "语音输入": "Voice input",
         "收起键盘": "Hide keyboard",
         "取消组合": "Clear composition",
@@ -516,7 +526,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
         });
     }
 
-    const KEYBOARD_VERSION = '3.76.15';
+    const KEYBOARD_VERSION = '3.76.16';
     const PAIR_OPEN_SYMBOLS = new Set(['(', '（', '[', '【', '{', '《', '「', '『']);
     // #39-12 收口：整屏级互斥视图注册表（单一事实源）。统计浮层、
     // 定制面板两轮同款叠层事故的根因是互关调用散装在各个 toggle 里，
@@ -13409,7 +13419,70 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
             }
         }
 
+        favoriteGroupId() {
+            const active = this.favoriteGroup;
+            if (active === '' || this.favoriteGroups?.some(group => group.id === active)) return active;
+            return null;
+        }
+
+        renderFavoriteGroups() {
+            const bar = document.getElementById('favoriteGroupBar');
+            bar.hidden = this.panelTab !== 'favorites' || !this.favoriteGroups;
+            if (bar.hidden) return;
+            const chips = document.getElementById('favoriteGroupChips');
+            chips.replaceChildren();
+            const active = this.favoriteGroupId();
+            const add = (label, click, selected) => {
+                const button = document.createElement('button');
+                button.className = 'kaomoji-chip';
+                button.textContent = label;
+                if (selected != null) {
+                    button.classList.toggle('active', selected);
+                    button.setAttribute('aria-pressed', String(selected));
+                }
+                button.addEventListener('click', click);
+                chips.append(button);
+            };
+            [[null, t('全部短语')], ['', t('未分组')], ...this.favoriteGroups.map(g => [g.id, g.name])]
+                .forEach(([id, label]) => add(label, () => {
+                    this.closeItemMenu();
+                    this.favoriteGroup = id;
+                    this.confirmFavoriteGroupDelete = null;
+                    document.getElementById('panelList').scrollTop = 0;
+                    this.renderPanel();
+                }, id === active));
+            add(t('新建分组'), () => this.openFavoriteGroupEditor(null));
+            const group = this.favoriteGroups.find(g => g.id === active);
+            if (group) {
+                add(t('重命名分组'), () => this.openFavoriteGroupEditor(group));
+                add(t(this.confirmFavoriteGroupDelete === group.id ? '确认删除分组（保留短语）' : '删除分组'), () => {
+                    if (this.confirmFavoriteGroupDelete !== group.id) {
+                        this.confirmFavoriteGroupDelete = group.id;
+                        this.renderFavoriteGroups();
+                        return;
+                    }
+                    this.confirmFavoriteGroupDelete = null;
+                    this.favoriteGroup = null;
+                    this.call(() => Native.favoritesChangeGroup(group.id, '', true, this.token));
+                    this.renderPanel();
+                });
+            }
+        }
+
+        openFavoriteGroupEditor(group) {
+            if (this.phraseCardOpen()) return;
+            this.openPanelEditor(null, 'favorite-group');
+            this.favoriteGroupDraft = group;
+            const input = document.getElementById('phraseCardInput');
+            input.value = group?.name || '';
+            this.rememberPanelSelection(input);
+            this.reportPanelSelection();
+            this.renderPanelEditorLabels();
+            this.placePhraseCard();
+        }
+
         renderPanel() {
+            this.renderFavoriteGroups();
             document.getElementById('panelUndoDelete').hidden = this.panelTab !== 'clipboard' || !this.clipboardCanUndo;
             const list = document.getElementById('panelList');
             // #67 颜文字 tab：分类 chips + 网格（静态数据，不走剪贴板/
@@ -13419,7 +13492,9 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
             const scrollTop = list.scrollTop;
             list.replaceChildren();
             const layer = document.getElementById('panelLayer');
-            const items = this.panelTab === 'clipboard' ? this.clipboardItems : this.favoriteItems;
+            const groupId = this.favoriteGroupId();
+            const items = this.panelTab === 'clipboard' ? this.clipboardItems :
+                groupId == null ? this.favoriteItems : this.favoriteItems.filter(item => item.groupId === groupId);
             empty.hidden = items.length > 0;
             // 空态不铺整块列表背景（验收反馈）：列表收起、提示只占一行，
             // 其余空间透出键盘背景，不再是一大块空面板。
@@ -13512,6 +13587,10 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
                 more.addEventListener('click', () => this.openItemMenu(item, more));
                 row.append(handle, preview, more);
                 this.bindListDrag(row, list, '.panel-item', 'itemId', order => {
+                    if (groupId != null) {
+                        this.call(() => Native.favoritesReorderGroup(groupId, JSON.stringify(order), this.token));
+                        return;
+                    }
                     order.forEach((id, index) => {
                         if ((this.favoriteItems || [])[index]?.id !== id) {
                             this.call(() => Native.favoritesMove(id, index, this.token));
@@ -13752,7 +13831,17 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
             const clip = this.editorMode === 'clipboard';
             document.getElementById('phraseCardClose').hidden = !clip;
             const title = document.getElementById('phraseCardTitle');
-            title.textContent = t(clip ? '编辑剪贴板' : this.panelEditItem ? '编辑常用语' : '添加常用语');
+            const groupEditor = this.editorMode === 'favorite-group';
+            const titleKey = clip ? '编辑剪贴板' : groupEditor ?
+                this.favoriteGroupDraft ? '重命名分组' : '新建分组' : this.panelEditItem ? '编辑常用语' : '添加常用语';
+            title.textContent = t(titleKey);
+            const phrase = document.getElementById('phraseCardInput');
+            const inputLabel = groupEditor ? '输入分组名称' : '输入常用内容';
+            phrase.placeholder = t(inputLabel);
+            phrase.setAttribute('data-i18n-placeholder', inputLabel);
+            phrase.setAttribute('aria-label', t(groupEditor ? inputLabel : '常用语内容'));
+            phrase.setAttribute('data-i18n-aria-label', groupEditor ? inputLabel : '常用语内容');
+            phrase.maxLength = groupEditor ? 32 : 200;
             const save = document.getElementById('phraseCardSave');
             const cancel = document.getElementById('phraseCardCancel');
             cancel.textContent = t(clip ? '粘贴' : '取消');
@@ -13760,7 +13849,7 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
             cancel.setAttribute('data-i18n', clip ? '粘贴' : '取消');
             cancel.setAttribute('data-i18n-aria-label', clip ? '粘贴' : '取消');
             save.disabled = !!this.clipboardEditPending;
-            title.setAttribute('data-i18n', clip ? '编辑剪贴板' : this.panelEditItem ? '编辑常用语' : '添加常用语');
+            title.setAttribute('data-i18n', titleKey);
             save.parentElement.insertBefore(clip ? save : cancel, clip ? cancel : save);
         }
 
@@ -13783,7 +13872,7 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
             this.customEditRow = null;
             this.editorReturn = null;
             this.closeItemMenu();
-            this.editorMode = kind === 'clipboard' ? 'clipboard' : null;
+            this.editorMode = kind === 'favorites' ? null : kind;
             this.clipboardEditPending = null;
             const card = document.getElementById('phraseCard');
             card.dataset.editor = kind;
@@ -13791,6 +13880,16 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
             document.getElementById('clipboardCardInput').hidden = kind !== 'clipboard';
             const code = document.getElementById('phraseCardCode');
             this.renderPanelEditorLabels();
+            const groupSelect = document.getElementById('phraseCardGroup');
+            document.getElementById('phraseCardGroupRow').hidden = kind !== 'favorites' || !this.favoriteGroups;
+            groupSelect.replaceChildren();
+            [{ id: '', name: t('未分组') }, ...(this.favoriteGroups || [])].forEach(group => {
+                const option = document.createElement('option');
+                option.value = group.id;
+                option.textContent = group.name;
+                groupSelect.append(option);
+            });
+            groupSelect.value = (item ? item.groupId : this.favoriteGroupId()) || '';
             input.value = item ? item.text : '';
             code.value = (item && item.code) || '';
             input.__imeDeleteSnapshot = null;
@@ -13938,6 +14037,24 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
             const text = input.value.trim();
             const code = codeEl.value.trim();
             if (!text) return;
+            if (this.editorMode === 'favorite-group') {
+                this.call(() => Native.favoritesChangeGroup(this.favoriteGroupDraft?.id || '', text, false, this.token));
+                this.favoriteGroupDraft = null;
+                this.closePanelEditor();
+                return;
+            }
+            if (this.favoriteGroups) {
+                const id = this.panelEditItem?.id || '';
+                const groupId = document.getElementById('phraseCardGroup').value || '';
+                if (this.favoriteItems.some(item => item.id !== id && item.text === text && item.groupId !== groupId)) {
+                    this.showToast(t('这条短语已在其他分组，请编辑原条目移组'));
+                    return;
+                }
+                this.call(() => Native.favoritesSaveGrouped(id, text, code, rank, groupId, this.token));
+                this.panelEditItem = null;
+                this.closePanelEditor();
+                return;
+            }
             if (this.panelEditItem) {
                 const id = this.panelEditItem.id;
                 if (text !== this.panelEditItem.text ||
@@ -13968,8 +14085,14 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
                 });
                 menu.append(button);
             };
-            build(t("置顶"), '', () =>
-                this.call(() => Native.favoritesMove(item.id, 0, this.token)));
+            build(t("置顶"), '', () => {
+                const groupId = this.favoriteGroupId();
+                if (groupId == null) this.call(() => Native.favoritesMove(item.id, 0, this.token));
+                else {
+                    const ids = [item.id, ...this.favoriteItems.filter(row => row.groupId === groupId && row.id !== item.id).map(row => row.id)];
+                    this.call(() => Native.favoritesReorderGroup(groupId, JSON.stringify(ids), this.token));
+                }
+            });
             build(t("编辑"), '', () => this.openPanelEditor(item));
             build(t("删除"), 'danger', () =>
                 this.call(() => Native.removeFavorite(item.id, this.token)));
@@ -14196,7 +14319,10 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
         }
 
         onFavorites(payload) {
+            this.favoriteGroups = Array.isArray(payload.groups) ? payload.groups : null;
+            const groupIds = new Set((this.favoriteGroups || []).map(group => group.id));
             this.favoriteItems = (payload.items || []).map(item => ({
+                groupId: groupIds.has(item.groupId) ? item.groupId : '',
                 id: String(item.id), text: String(item.text), time: Number(item.time) || 0,
                 code: String(item.code || ''),
                 rank: Math.min(Math.max(Number(item.rank) || 1, 1), 99),
@@ -15502,6 +15628,7 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
         onClipboard: payload => keyboard.onClipboard(payload),
         onClipboardEdited: payload => keyboard.onClipboardEdited(payload),
         onFavorites: payload => keyboard.onFavorites(payload),
+        onFavoriteGroupError: () => keyboard.showToast(t('未能保存，请检查分组名称和短语是否重复')),
         onStoresRestored: stores => keyboard.onStoresRestored(stores),
         onPanelCommit: payload => keyboard.onPanelCommit(payload),
         onPanelDelete: payload => keyboard.onPanelDelete(payload),

@@ -871,6 +871,9 @@ androidComponents {
         if (short.isNotEmpty()) {
             variant.outputs.forEach { output ->
                 output.versionName.set(output.versionName.get() + "." + short)
+                if (variant.name == "directDebug" && feelimeEnv("FEELIME_APP_ID_SUFFIX") == ".groups") {
+                    feelimeEnv("FEELIME_APK_VERSION_CODE")?.let { output.versionCode.set(it.toInt()) }
+                }
             }
         }
     }

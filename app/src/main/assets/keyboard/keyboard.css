@@ -3575,3 +3575,11 @@ body.landscape .calc-result-row { min-height: 42px; }
 body.landscape .calc-expression { font-size: 15px; }
 body.landscape #calculatorResult { font-size: 21px; }
 body.landscape .calc-key { font-size: 22px; }
+
+/* Phrase group controls are independent from the scrolling phrase list. */
+#favoriteGroupBar { flex: 0 0 auto; padding: 2px 6px; }
+#favoriteGroupChips { display: flex; overflow-x: auto; white-space: nowrap; }
+#favoriteGroupChips button { flex: 0 0 auto; }
+#phraseCardGroupRow select { max-width: 100%; color: var(--card-text); background: var(--card-bg); }
+#phraseCard[data-editor="favorite-group"] .pc-code-label,
+#phraseCard[data-editor="favorite-group"] .pc-code-row { display: none; }

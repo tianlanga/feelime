@@ -3407,15 +3407,17 @@ class FeelimeService : InputMethodService(), AsrEngine.Listener, InkEngineListen
     }
 
     private fun pushFavorites() {
+        val (items, groups) = favoritesStore.snapshot()
         val payload = JSONObject().put(
             "items",
             JSONArray().apply {
-                favoritesStore.items().forEach { item ->
+                items.forEach { item ->
                     put(JSONObject().put("id", item.id).put("time", item.time)
-                        .put("text", item.text).put("code", item.code).put("rank", item.rank))
+                        .put("text", item.text).put("code", item.code).put("rank", item.rank).put("groupId", item.groupId))
                 }
             },
         )
+        payload.put("groups", com.feelime.ime.panel.FavoriteGroups.json(groups))
         evaluate("window.Feelime && window.Feelime.onFavorites && window.Feelime.onFavorites($payload)")
     }
 
@@ -5403,6 +5405,29 @@ class FeelimeService : InputMethodService(), AsrEngine.Listener, InkEngineListen
                 return@guarded
             }
             favoritesStore.update(id, text, code.trim(), rank)
+        }
+
+        @JavascriptInterface
+        fun favoritesSaveGrouped(id: String, text: String, code: String, rank: Int, groupId: String, token: String) = guarded(token, limited = true) {
+            if (id.length > 64 || text.length !in 1..200 || code.length > 12 || rank !in 1..99 || groupId.length > 16) return@guarded
+            val saved = if (id.isEmpty()) favoritesStore.add(text, code, rank, groupId)
+                else favoritesStore.update(id, text, code, rank, groupId)
+            if (!saved) evaluate("window.Feelime.onFavoriteGroupError && window.Feelime.onFavoriteGroupError()")
+        }
+
+        @JavascriptInterface
+        fun favoritesChangeGroup(id: String, name: String, remove: Boolean, token: String) = guarded(token, limited = true) {
+            if (id.length > 16 || name.length > 32) return@guarded
+            if (!favoritesStore.changeGroup(id, name, remove))
+                evaluate("window.Feelime.onFavoriteGroupError && window.Feelime.onFavoriteGroupError()")
+        }
+
+        @JavascriptInterface
+        fun favoritesReorderGroup(groupId: String, order: String, token: String) = guarded(token, limited = true) {
+            if (groupId.length > 16 || order.length > 14_000) return@guarded
+            val array = runCatching { JSONArray(order) }.getOrNull() ?: return@guarded
+            if (array.length() > 200) return@guarded
+            favoritesStore.reorderGroup(groupId, (0 until array.length()).map { array.optString(it) })
         }
 
         @JavascriptInterface

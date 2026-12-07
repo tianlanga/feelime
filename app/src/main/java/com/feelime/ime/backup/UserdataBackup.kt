@@ -76,7 +76,8 @@ class UserdataBackup(
                     .put("time", item.time)
                     .put("text", item.text)
                     .put("code", item.code)
-                    .put("rank", item.rank),
+                    .put("rank", item.rank)
+                    .apply { if (item.groupId.isNotEmpty()) put("groupId", item.groupId) },
             )
         }
         // userdb / favorites / webviewStores 即使为空也要写出：备份表达
@@ -90,6 +91,9 @@ class UserdataBackup(
         if (appVersion.isNotEmpty()) root.put("appVersion", appVersion)
         root.put("settings", settings)
         root.put("favorites", favorites)
+        root.put("favoriteGroups", com.feelime.ime.panel.FavoriteGroups.json(
+            com.feelime.ime.panel.FavoriteGroups.parse(prefs.all(FAVORITES_PREFS)["groups"] as? String ?: "[]"),
+        ))
         root.put("webviewStores", webviewValues())
         root.put("userdb", userdb)
         return root
@@ -137,6 +141,8 @@ class UserdataBackup(
             }
         }
 
+        val groups = com.feelime.ime.panel.FavoriteGroups.parse(root.optJSONArray("favoriteGroups"))
+        val groupIds = groups.mapTo(HashSet()) { it.id }
         val favorites = ArrayList<com.feelime.ime.panel.PanelItem>()
         val favoritesJson = root.optJSONArray("favorites") ?: JSONArray()
         for (index in 0 until favoritesJson.length()) {
@@ -150,6 +156,7 @@ class UserdataBackup(
                     text = text.take(200),
                     code = entry.optString("code"),
                     rank = entry.optInt("rank", 1).coerceIn(1, 99),
+                    groupId = entry.optString("groupId").takeIf { it in groupIds }.orEmpty(),
                 ),
             )
         }
@@ -195,6 +202,7 @@ class UserdataBackup(
         // 「导出方没有常用语」的恢复语义就是清空目标。
         prefs.put(FAVORITES_PREFS, "items",
             com.feelime.ime.panel.PanelCodec.serialize(favorites.take(200)))
+        prefs.put(FAVORITES_PREFS, "groups", com.feelime.ime.panel.FavoriteGroups.json(groups).toString())
         // webviewStores 镜像带 rev：键盘页 hello 时按 rev 决定拉取/推送方向
         // （设计 §1.5），导入后 rev+1 保证旧页面下次握手必然 adopt 恢复值。
         val currentRev = webviewMirror().optInt("rev", 0)
@@ -232,6 +240,7 @@ class UserdataBackup(
         prefs.all(prefsName).filterKeys { isBackupPreference(prefsName, it) }
 
     private fun isBackupPreference(prefsName: String, key: String): Boolean = when (prefsName) {
+        FAVORITES_PREFS -> key != "groups"
         UPDATE_PREFS -> key in UPDATE_KEEP
         AsrSettings.PREFS -> key !in ASR_RUNTIME_KEYS
         else -> true

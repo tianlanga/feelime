@@ -339,6 +339,31 @@ object PanelStoreSignals {
 }
 
 /** Saved phrases (常用语); managed from SetupActivity, consumed by the panel. */
+data class FavoriteGroup(val id: String, val name: String)
+
+object FavoriteGroups {
+    const val KEY = "groups"
+    const val MAX_GROUPS = 40
+    fun parse(array: org.json.JSONArray?): List<FavoriteGroup> {
+        if (array == null) return emptyList()
+        val groups = ArrayList<FavoriteGroup>()
+        for (i in 0 until minOf(array.length(), MAX_GROUPS)) {
+            val row = array.optJSONObject(i) ?: continue
+            val id = row.optString("id")
+            val name = row.optString("name").trim()
+            if (id.matches(Regex("[a-f0-9]{1,16}")) && name.length in 1..32 &&
+                groups.none { it.id == id || it.name.equals(name, ignoreCase = true) }) {
+                groups.add(FavoriteGroup(id, name))
+            }
+        }
+        return groups
+    }
+    fun parse(raw: String): List<FavoriteGroup> = parse(runCatching { org.json.JSONArray(raw) }.getOrNull())
+    fun json(groups: List<FavoriteGroup>) = org.json.JSONArray().apply {
+        groups.forEach { put(org.json.JSONObject().put("id", it.id).put("name", it.name)) }
+    }
+}
+
 class FavoritesStore(context: Context) {
     private val appContext = context.applicationContext
     private val initials: Map<Int, Char> by lazy {
@@ -372,19 +397,55 @@ class FavoritesStore(context: Context) {
     /** Returns false when the text is empty or exceeds the per-item limit.
      * [code] is the optional phrase input code.
      * [rank] is the 1-based candidate slot for exact code matches. */
-    fun add(text: String, code: String = "", rank: Int = 1): Boolean {
+    fun groups(): List<FavoriteGroup> = synchronized(prefs) {
+        FavoriteGroups.parse(prefs.getString(FavoriteGroups.KEY, "[]").orEmpty())
+    }
+
+    fun changeGroup(id: String, name: String, remove: Boolean): Boolean {
+        synchronized(prefs) {
+            val old = groups()
+            val label = name.trim()
+            if (id.isNotEmpty() && old.none { it.id == id }) return false
+            val next = if (remove) {
+                if (id.isEmpty()) return false
+                old.filterNot { it.id == id }
+            } else {
+                if (label.length !in 1..32 || old.any { it.id != id && it.name.equals(label, true) }) return false
+                if (id.isEmpty()) {
+                    if (old.size >= FavoriteGroups.MAX_GROUPS) return false
+                    var fresh = nextId()
+                    while (old.any { it.id == fresh }) fresh = nextId()
+                    old + FavoriteGroup(fresh, label)
+                } else old.map { if (it.id == id) it.copy(name = label) else it }
+            }
+            val writer = prefs.edit().putString(FavoriteGroups.KEY, FavoriteGroups.json(next).toString())
+            if (remove) writer.putString(KEY, PanelCodec.serialize(items().map {
+                if (it.groupId == id) it.copy(groupId = "") else it
+            }))
+            if (!writer.commit()) return false
+        }
+        fireChanged()
+        return true
+    }
+
+    fun snapshot(): Pair<List<PanelItem>, List<FavoriteGroup>> = synchronized(prefs) { items() to groups() }
+
+    fun add(text: String, code: String = "", rank: Int = 1, groupId: String = ""): Boolean {
         val trimmed = text.trim()
         if (trimmed.isEmpty() || trimmed.length > MAX_TEXT_CHARS) return false
         synchronized(prefs) {
+            val old = items()
+            if (groupId.isNotEmpty() && groups().none { it.id == groupId }) return false
+            if (old.any { it.text == trimmed && it.groupId != groupId }) return false
             val inserted = PanelStoreOps.insert(
-                items(), trimmed, nextId(), System.currentTimeMillis(),
+                old, trimmed, nextId(), System.currentTimeMillis(),
                 TEXT_BUDGET_BYTES, MAX_ITEMS,
             ) ?: return false
             // insert() puts the new row first; stamp the code onto it.
             val resolvedCode = inputCode(trimmed, code)
             val resolvedRank = rank.coerceIn(1, 99)
             val next = inserted.map {
-                if (it.id == inserted[0].id) it.copy(code = resolvedCode, rank = resolvedRank) else it
+                if (it.id == inserted[0].id) it.copy(code = resolvedCode, rank = resolvedRank, groupId = groupId) else it
             }
             prefs.edit().putString(KEY, PanelCodec.serialize(next)).commit()
         }
@@ -402,12 +463,17 @@ class FavoritesStore(context: Context) {
 
     /** Phrase manager: rewrite one phrase (same limits as add).
      * [code] rides along. [rank] rides along too. */
-    fun update(id: String, text: String, code: String = "", rank: Int = 1): Boolean {
+    fun update(id: String, text: String, code: String = "", rank: Int = 1, groupId: String? = null): Boolean {
         val trimmed = text.trim()
         if (trimmed.isEmpty() || trimmed.length > MAX_TEXT_CHARS) return false
         synchronized(prefs) {
-            val next = PanelStoreOps.update(items(), id, trimmed, inputCode(trimmed, code), rank.coerceIn(1, 99))
-                ?: return false
+            val old = items()
+            val target = old.firstOrNull { it.id == id } ?: return false
+            val dest = groupId ?: target.groupId
+            if (dest.isNotEmpty() && groups().none { it.id == dest }) return false
+            if (old.any { it.id != id && it.text == trimmed && it.groupId != dest }) return false
+            val next = PanelStoreOps.update(old, id, trimmed, inputCode(trimmed, code), rank.coerceIn(1, 99))
+                ?.map { if (it.id == id) it.copy(groupId = dest) else it } ?: return false
             prefs.edit().putString(KEY, PanelCodec.serialize(next)).commit()
         }
         fireChanged()
@@ -419,6 +485,15 @@ class FavoritesStore(context: Context) {
         synchronized(prefs) {
             val next = PanelStoreOps.move(items(), id, to)
             prefs.edit().putString(KEY, PanelCodec.serialize(next)).commit()
+        }
+        fireChanged()
+    }
+
+    fun reorderGroup(groupId: String, ids: List<String>) {
+        synchronized(prefs) {
+            val old = items()
+            val next = PanelStoreOps.reorderGroup(old, groupId, ids) ?: return
+            if (next == old || !prefs.edit().putString(KEY, PanelCodec.serialize(next)).commit()) return
         }
         fireChanged()
     }

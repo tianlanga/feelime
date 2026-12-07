@@ -13,6 +13,7 @@ data class PanelItem(
     val code: String = "",
     /** 1-based candidate slot for exact code matches (default head). */
     val rank: Int = 1,
+    val groupId: String = "",
 )
 
 object PanelCodec {
@@ -23,7 +24,8 @@ object PanelCodec {
         // An optional 4th field carries the phrase input code
         // (empty for clipboard rows and for phrases without one).
         // A 5th field carries the candidate rank (default 1).
-        "${item.id}$FIELD_SEPARATOR${item.time}$FIELD_SEPARATOR${escape(item.code)}$FIELD_SEPARATOR${escape(item.text)}$FIELD_SEPARATOR${item.rank}"
+        "${item.id}$FIELD_SEPARATOR${item.time}$FIELD_SEPARATOR${escape(item.code)}$FIELD_SEPARATOR${escape(item.text)}$FIELD_SEPARATOR${item.rank}" +
+            if (item.groupId.isEmpty()) "" else "$FIELD_SEPARATOR${escape(item.groupId)}"
     }
 
     fun parse(raw: String): List<PanelItem> = raw.split(RECORD_SEPARATOR)
@@ -45,6 +47,7 @@ object PanelCodec {
                     unescape(fields[3]),
                     unescape(fields[2]),
                     fields[4].trim().toIntOrNull()?.coerceIn(1, 99) ?: 1,
+                    fields.getOrNull(5)?.let(::unescape).orEmpty(),
                 )
             }
         }
@@ -165,6 +168,14 @@ object PanelStoreOps {
         val item = next.removeAt(from)
         next.add(to.coerceIn(0, next.size), item)
         return next
+    }
+
+    /** Rearrange only the slots already occupied by this group. Reject stale orders. */
+    fun reorderGroup(items: List<PanelItem>, groupId: String, ids: List<String>): List<PanelItem>? {
+        val byId = items.filter { it.groupId == groupId }.associateBy { it.id }
+        if (ids.size != byId.size || ids.toSet() != byId.keys) return null
+        val ordered = ids.iterator()
+        return items.map { if (it.groupId == groupId) byId.getValue(ordered.next()) else it }
     }
 
     fun clear(items: List<PanelItem>): List<PanelItem> = emptyList()
