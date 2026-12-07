@@ -868,7 +868,7 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
     });
   }
   __name(translateStaticUi, "translateStaticUi");
-  const KEYBOARD_VERSION = "3.76.16";
+  const KEYBOARD_VERSION = "3.76.17";
   const PAIR_OPEN_SYMBOLS = /* @__PURE__ */ new Set(["(", "\uFF08", "[", "\u3010", "{", "\u300A", "\u300C", "\u300E"]);
   const EXCLUSIVE_VIEWS = {
     settings: { el: "settingsPanel", openClass: "open", close: "closeSettingsPanel", returnField: "settingsReturnLayer" },
@@ -12143,6 +12143,39 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
       save.disabled = !!this.clipboardEditPending;
       title.setAttribute("data-i18n", titleKey);
       save.parentElement.insertBefore(clip ? save : cancel, clip ? cancel : save);
+      this.renderPhraseGroupPicker();
+    }
+    renderPhraseGroupPicker() {
+      const row = document.getElementById("phraseCardGroupRow");
+      row.hidden = !!this.editorMode || !this.favoriteGroups;
+      if (row.hidden) return;
+      const chips = document.getElementById("phraseCardGroupChips");
+      chips.replaceChildren();
+      [{ id: "", name: t("\u672A\u5206\u7EC4") }, ...this.favoriteGroups].forEach((group) => {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "kaomoji-chip";
+        button.textContent = group.name;
+        button.dataset.groupId = group.id;
+        button.addEventListener("click", () => {
+          this.phraseDraftGroupId = group.id;
+          this.markPhraseGroupSelection();
+        });
+        chips.append(button);
+      });
+      this.markPhraseGroupSelection();
+      const selected = [...chips.children].find((button) => button.dataset.groupId === this.phraseDraftGroupId);
+      if (selected && chips.clientWidth && selected.offsetLeft + selected.offsetWidth > chips.clientWidth) {
+        chips.scrollLeft = selected.offsetLeft - chips.firstElementChild.offsetLeft;
+      }
+    }
+    markPhraseGroupSelection() {
+      const chips = document.getElementById("phraseCardGroupChips");
+      for (const button of chips.children) {
+        const selected = button.dataset.groupId === this.phraseDraftGroupId;
+        button.classList.toggle("active", selected);
+        button.setAttribute("aria-pressed", String(selected));
+      }
     }
     onClipboardEdited(payload) {
       const pending = this.clipboardEditPending;
@@ -12169,17 +12202,9 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
       const input = document.getElementById(kind === "clipboard" ? "clipboardCardInput" : "phraseCardInput");
       document.getElementById("clipboardCardInput").hidden = kind !== "clipboard";
       const code = document.getElementById("phraseCardCode");
+      this.phraseDraftGroupId = (item ? item.groupId : this.favoriteGroupId()) || "";
+      document.getElementById("phraseCardGroupChips").scrollLeft = 0;
       this.renderPanelEditorLabels();
-      const groupSelect = document.getElementById("phraseCardGroup");
-      document.getElementById("phraseCardGroupRow").hidden = kind !== "favorites" || !this.favoriteGroups;
-      groupSelect.replaceChildren();
-      [{ id: "", name: t("\u672A\u5206\u7EC4") }, ...this.favoriteGroups || []].forEach((group) => {
-        const option = document.createElement("option");
-        option.value = group.id;
-        option.textContent = group.name;
-        groupSelect.append(option);
-      });
-      groupSelect.value = (item ? item.groupId : this.favoriteGroupId()) || "";
       input.value = item ? item.text : "";
       code.value = item && item.code || "";
       input.__imeDeleteSnapshot = null;
@@ -12194,6 +12219,7 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
       this.hwNotifyPanelHeight();
       card.hidden = false;
       card.classList.add("open");
+      this.renderPhraseGroupPicker();
       this.placePhraseCard();
       this.syncOverlay();
       input.focus();
@@ -12305,7 +12331,7 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
       }
       if (this.favoriteGroups) {
         const id = ((_a = this.panelEditItem) == null ? void 0 : _a.id) || "";
-        const groupId = document.getElementById("phraseCardGroup").value || "";
+        const groupId = this.phraseDraftGroupId || "";
         if (this.favoriteItems.some((item) => item.id !== id && item.text === text && item.groupId !== groupId)) {
           this.showToast(t("\u8FD9\u6761\u77ED\u8BED\u5DF2\u5728\u5176\u4ED6\u5206\u7EC4\uFF0C\u8BF7\u7F16\u8F91\u539F\u6761\u76EE\u79FB\u7EC4"));
           return;

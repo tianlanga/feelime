@@ -4738,6 +4738,28 @@ test('phrase card edits the rank with +/- steppers', () => {
         'save carries id/text/code/rank');
 });
 
+test('phrase card moves existing text by tapping an inline group chip', () => {
+    const world = fresh();
+    world.context.Feelime.onFavorites({
+        items: [{ id: 'a1', time: 1, text: '你好', code: 'nh', rank: 2, groupId: 'b1' }],
+        groups: [{ id: 'b1', name: '工作' }, { id: 'b2', name: '生活' }],
+    });
+    world.tap(world.$('favoritesButton'));
+    world.tap(world.document.querySelector('.panel-more'));
+    world.tap(world.$('itemMenu').querySelectorAll('button')[1]);
+    const chips = world.$('phraseCardGroupChips').querySelectorAll('button');
+    equal(chips[1].getAttribute('aria-pressed'), 'true', 'preselect original group');
+    world.tap(chips[2]);
+    equal(chips[2].getAttribute('aria-pressed'), 'true', 'selected directly in card');
+    world.tap(world.$('phraseCardSave'));
+    const session = world.native.of('panelFlush').slice(-1)[0].args[0];
+    world.context.Feelime.onPanelFlushed({session});
+    const saves = world.native.of('favoritesSaveGrouped');
+    equal(saves.length, 1, 'save once');
+    equal(JSON.stringify(saves[0].args.slice(0, 5)), JSON.stringify(['a1', '你好', 'nh', 2, 'b2']),
+        'changing group preserves id, text, input code and rank');
+});
+
 test('custom keys: settings-page table adopts on hello; bad tables ignored (§15)', () => {
     const world = fresh();
     world.native.customKeysPayload = JSON.stringify({

@@ -128,7 +128,10 @@
                     <span class="pc-rank-label" data-i18n="位次">位次</span>
                 </span>
             </div>
-            <label id="phraseCardGroupRow" class="pc-code-label" hidden><span data-i18n="短语分组">短语分组</span> <select id="phraseCardGroup"></select></label>
+            <div id="phraseCardGroupRow" class="pc-code-label" hidden>
+                <span id="phraseCardGroupLabel" data-i18n="短语分组">短语分组</span>
+                <div id="phraseCardGroupChips" class="kaomoji-tabs" role="group" aria-labelledby="phraseCardGroupLabel"></div>
+            </div>
             <div class="pc-actions">
                 <button id="phraseCardCancel" class="pc-btn pc-ghost" aria-label="取消" data-i18n-aria-label="取消" data-i18n="取消">取消</button>
                 <button id="phraseCardSave" class="pc-btn pc-main" aria-label="保存" data-i18n-aria-label="保存" data-i18n="保存">保存</button>

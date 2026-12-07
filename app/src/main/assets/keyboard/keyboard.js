@@ -526,7 +526,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
         });
     }
 
-    const KEYBOARD_VERSION = '3.76.16';
+    const KEYBOARD_VERSION = '3.76.17';
     const PAIR_OPEN_SYMBOLS = new Set(['(', '（', '[', '【', '{', '《', '「', '『']);
     // #39-12 收口：整屏级互斥视图注册表（单一事实源）。统计浮层、
     // 定制面板两轮同款叠层事故的根因是互关调用散装在各个 toggle 里，
@@ -13851,6 +13851,41 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
             save.disabled = !!this.clipboardEditPending;
             title.setAttribute('data-i18n', titleKey);
             save.parentElement.insertBefore(clip ? save : cancel, clip ? cancel : save);
+            this.renderPhraseGroupPicker();
+        }
+
+        renderPhraseGroupPicker() {
+            const row = document.getElementById('phraseCardGroupRow');
+            row.hidden = !!this.editorMode || !this.favoriteGroups;
+            if (row.hidden) return;
+            const chips = document.getElementById('phraseCardGroupChips');
+            chips.replaceChildren();
+            [{ id: '', name: t('未分组') }, ...this.favoriteGroups].forEach(group => {
+                const button = document.createElement('button');
+                button.type = 'button';
+                button.className = 'kaomoji-chip';
+                button.textContent = group.name;
+                button.dataset.groupId = group.id;
+                button.addEventListener('click', () => {
+                    this.phraseDraftGroupId = group.id;
+                    this.markPhraseGroupSelection();
+                });
+                chips.append(button);
+            });
+            this.markPhraseGroupSelection();
+            const selected = [...chips.children].find(button => button.dataset.groupId === this.phraseDraftGroupId);
+            if (selected && chips.clientWidth && selected.offsetLeft + selected.offsetWidth > chips.clientWidth) {
+                chips.scrollLeft = selected.offsetLeft - chips.firstElementChild.offsetLeft;
+            }
+        }
+
+        markPhraseGroupSelection() {
+            const chips = document.getElementById('phraseCardGroupChips');
+            for (const button of chips.children) {
+                const selected = button.dataset.groupId === this.phraseDraftGroupId;
+                button.classList.toggle('active', selected);
+                button.setAttribute('aria-pressed', String(selected));
+            }
         }
 
         onClipboardEdited(payload) {
@@ -13879,17 +13914,9 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
             const input = document.getElementById(kind === 'clipboard' ? 'clipboardCardInput' : 'phraseCardInput');
             document.getElementById('clipboardCardInput').hidden = kind !== 'clipboard';
             const code = document.getElementById('phraseCardCode');
+            this.phraseDraftGroupId = (item ? item.groupId : this.favoriteGroupId()) || '';
+            document.getElementById('phraseCardGroupChips').scrollLeft = 0;
             this.renderPanelEditorLabels();
-            const groupSelect = document.getElementById('phraseCardGroup');
-            document.getElementById('phraseCardGroupRow').hidden = kind !== 'favorites' || !this.favoriteGroups;
-            groupSelect.replaceChildren();
-            [{ id: '', name: t('未分组') }, ...(this.favoriteGroups || [])].forEach(group => {
-                const option = document.createElement('option');
-                option.value = group.id;
-                option.textContent = group.name;
-                groupSelect.append(option);
-            });
-            groupSelect.value = (item ? item.groupId : this.favoriteGroupId()) || '';
             input.value = item ? item.text : '';
             code.value = (item && item.code) || '';
             input.__imeDeleteSnapshot = null;
@@ -13920,6 +13947,7 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
             this.hwNotifyPanelHeight(); // #H 常用语编辑卡=完整高度
             card.hidden = false;
             card.classList.add('open');
+            this.renderPhraseGroupPicker();
             this.placePhraseCard();
             this.syncOverlay();
             input.focus();
@@ -14045,7 +14073,7 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
             }
             if (this.favoriteGroups) {
                 const id = this.panelEditItem?.id || '';
-                const groupId = document.getElementById('phraseCardGroup').value || '';
+                const groupId = this.phraseDraftGroupId || '';
                 if (this.favoriteItems.some(item => item.id !== id && item.text === text && item.groupId !== groupId)) {
                     this.showToast(t('这条短语已在其他分组，请编辑原条目移组'));
                     return;

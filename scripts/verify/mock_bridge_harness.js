@@ -1054,6 +1054,9 @@ class MockNative {
     favoritesUpdate(id, text, code, rank, token) {
         this._record('favoritesUpdate', [id, text, code, rank, token]);
     }
+    favoritesSaveGrouped(id, text, code, rank, groupId, token) {
+        this._record('favoritesSaveGrouped', [id, text, code, rank, groupId, token]);
+    }
     favoritesRemove(id, token) {
         this._record('favoritesRemove', [id, token]);
     }
