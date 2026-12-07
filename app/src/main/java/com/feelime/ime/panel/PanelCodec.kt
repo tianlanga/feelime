@@ -19,6 +19,7 @@ data class PanelItem(
 object PanelCodec {
     private const val RECORD_SEPARATOR = '\n'
     private const val FIELD_SEPARATOR = '\t'
+    private val GROUP_ID = Regex("[a-f0-9]{1,16}")
 
     fun serialize(items: List<PanelItem>): String = items.joinToString(RECORD_SEPARATOR.toString()) { item ->
         // An optional 4th field carries the phrase input code
@@ -47,7 +48,7 @@ object PanelCodec {
                     unescape(fields[3]),
                     unescape(fields[2]),
                     fields[4].trim().toIntOrNull()?.coerceIn(1, 99) ?: 1,
-                    fields.getOrNull(5)?.let(::unescape).orEmpty(),
+                    fields.getOrNull(5)?.takeIf { it.matches(GROUP_ID) }.orEmpty(),
                 )
             }
         }

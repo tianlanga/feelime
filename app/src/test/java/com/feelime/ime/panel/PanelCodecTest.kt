@@ -8,6 +8,18 @@ import org.junit.Test
 
 class PanelCodecTest {
     @Test
+    fun groupedRowsRoundTripAndReorderOnlyTheirOwnSlots() {
+        val a = PanelItem("1", 1, "A", groupId = "a1")
+        val b = PanelItem("2", 2, "B", groupId = "b2")
+        val c = PanelItem("3", 3, "C", groupId = "a1")
+        val rows = listOf(a, b, c)
+        assertEquals(rows, PanelCodec.parse(PanelCodec.serialize(rows)))
+        assertEquals(listOf(c, b, a), PanelStoreOps.reorderGroup(rows, "a1", listOf("3", "1")))
+        assertNull(PanelStoreOps.reorderGroup(rows, "a1", listOf("3", "2")))
+        assertNull(PanelStoreOps.reorderGroup(rows, "a1", listOf("3", "3")))
+    }
+
+    @Test
     fun `round trips text with newlines tabs and backslashes`() {
         val items = listOf(
             PanelItem("a1", 1L, "hello\nworld\ttab\\slash"),

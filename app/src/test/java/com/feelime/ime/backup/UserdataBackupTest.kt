@@ -25,6 +25,22 @@ class UserdataBackupTest {
         }
     }
 
+    @Test
+    fun phraseGroupsRoundTripAndLegacyBackupClearsGroups() {
+        val original = FakePrefs()
+        original.put("feelime_favorites", "items", "ab\t1\tcode\t短语\t3\ta1")
+        original.put("feelime_favorites", "groups", """[{"id":"a1","name":"工作"}]""")
+        val source = UserdataBackup(original, newDir()).export()
+        val target = UserdataBackup(FakePrefs(), newDir())
+        assertTrue(target.restore(source.toString().toByteArray()) is UserdataBackup.RestoreResult.Ok)
+        assertEquals("工作", target.export().getJSONArray("favoriteGroups").getJSONObject(0).getString("name"))
+        assertEquals("a1", target.export().getJSONArray("favorites").getJSONObject(0).getString("groupId"))
+        source.remove("favoriteGroups")
+        assertTrue(target.restore(source.toString().toByteArray()) is UserdataBackup.RestoreResult.Ok)
+        assertEquals(0, target.export().getJSONArray("favoriteGroups").length())
+        assertFalse(target.export().getJSONArray("favorites").getJSONObject(0).has("groupId"))
+    }
+
     private fun newDir(): File = Files.createTempDirectory("feelime-backup").toFile()
 
     @Test
