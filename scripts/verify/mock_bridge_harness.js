@@ -1006,6 +1006,9 @@ class MockNative {
     clearComposing(token) {
         this._record('clearComposing', [token]);
     }
+    copyPhraseDraft(text, token) {
+        this._record('copyPhraseDraft', [text, token]);
+    }
     getClipboard(token) {
         this._record('getClipboard', [token]);
     }

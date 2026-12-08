@@ -790,6 +790,13 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
     "\u5207\u6362\u8F93\u5165\u6CD5": "Switch input method",
     "\u526A\u8D34\u677F": "Clipboard",
     "\u79C1\u5BC6\u526A\u8D34\u677F": "Private clipboard",
+    "\u590D\u5236\u6B63\u6587": "Copy text",
+    "\u4ECE\u526A\u8D34\u677F\u7C98\u8D34": "Paste from clipboard",
+    "\u6B63\u6587\u5DF2\u590D\u5236": "Text copied",
+    "\u590D\u5236\u6B63\u6587\u5931\u8D25": "Could not copy text",
+    "\u8BF7\u5148\u8F93\u5165\u5E38\u7528\u8BED\u6B63\u6587": "Enter some phrase text first",
+    "\u6B63\u6587\u6700\u591A 200 \u5B57\uFF0C\u5DF2\u6309\u5269\u4F59\u7A7A\u95F4\u7C98\u8D34": "Pasted what fits within the 200-character limit",
+    "\u6B63\u6587\u6CA1\u6709\u5269\u4F59\u7A7A\u95F4\uFF0C\u8BF7\u5148\u9009\u4E2D\u8981\u66FF\u6362\u7684\u5185\u5BB9": "No room left. Select text to replace first.",
     "\u5E38\u7528\u8BED": "Phrases",
     "\u63D0\u53D6\u7C7B\u578B": "Extraction types",
     "\u6570\u5B57": "Digits",
@@ -887,7 +894,7 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
     });
   }
   __name(translateStaticUi, "translateStaticUi");
-  const KEYBOARD_VERSION = "3.76.20";
+  const KEYBOARD_VERSION = "3.76.21";
   const PAIR_OPEN_SYMBOLS = /* @__PURE__ */ new Set(["(", "\uFF08", "[", "\u3010", "{", "\u300A", "\u300C", "\u300E"]);
   const EXCLUSIVE_VIEWS = {
     settings: { el: "settingsPanel", openClass: "open", close: "closeSettingsPanel", returnField: "settingsReturnLayer" },
@@ -2676,6 +2683,14 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
         this.call(() => Native.undoClipboardDelete(this.token));
       });
       document.getElementById("panelManage").addEventListener("click", () => this.openPanelEditor(null));
+      for (const id of ["phraseDraftCopy", "phraseDraftPaste"]) {
+        document.getElementById(id).addEventListener("mousedown", (event) => event.preventDefault());
+      }
+      document.getElementById("phraseDraftCopy").addEventListener("click", () => this.copyPhraseDraft());
+      document.getElementById("phraseDraftPaste").addEventListener("click", () => {
+        if (!this.phraseCardOpen() || this.editorMode || this.editorSensitive) return;
+        this.openPanel("clipboard");
+      });
       const editorInput = document.getElementById("panelEditorInput");
       editorInput.addEventListener("focus", () => this.setPanelInput(true));
       document.querySelectorAll(".phrase-input").forEach((field) => {
@@ -11718,8 +11733,9 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
       document.querySelectorAll("[data-panel-tab]").forEach((button) => {
         button.classList.toggle("active", button.dataset.panelTab === this.panelTab);
       });
-      document.getElementById("panelClear").hidden = this.panelTab !== "clipboard";
-      document.getElementById("panelManage").hidden = this.panelTab !== "favorites";
+      const phrasePicking = this.phraseCardOpen() && !this.editorMode;
+      document.getElementById("panelClear").hidden = this.panelTab !== "clipboard" || phrasePicking;
+      document.getElementById("panelManage").hidden = this.panelTab !== "favorites" || phrasePicking;
       this.renderPanel();
       if (this.panelTab === "clipboard" && resetScroll) document.getElementById("panelList").scrollTop = 0;
       if (this.panelTab === "clipboard") Native.getClipboard(this.token);
@@ -11852,7 +11868,8 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
     renderPanel() {
       this.renderFavoriteGroups();
       document.getElementById("privateClipboardButton").hidden = this.panelTab !== "clipboard" || this.phraseCardOpen() || typeof Native.openPrivateClipboard !== "function";
-      document.getElementById("panelUndoDelete").hidden = this.panelTab !== "clipboard" || !this.clipboardCanUndo;
+      const phrasePicking = this.phraseCardOpen() && !this.editorMode;
+      document.getElementById("panelUndoDelete").hidden = this.panelTab !== "clipboard" || !this.clipboardCanUndo || phrasePicking;
       const list = document.getElementById("panelList");
       if (this.panelTab === "kaomoji") {
         this.renderKaomoji();
@@ -11875,11 +11892,12 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
         const row = document.createElement("div");
         row.className = "panel-item";
         row.dataset.itemId = item.id;
-        const tooLong = [...item.text].length > (this.panelTab === "clipboard" ? this.clipboardPasteLimit : MAX_COMMIT_CODE_POINTS);
+        const tooLong = !phrasePicking && [...item.text].length > (this.panelTab === "clipboard" ? this.clipboardPasteLimit : MAX_COMMIT_CODE_POINTS);
         if (tooLong) row.classList.add("disabled");
         const commit = /* @__PURE__ */ __name(() => {
           if (tooLong) return;
           if (this.phraseCardOpen()) {
+            if (this.panelTab === "clipboard" && this.editorSensitive) return;
             this.fillPhraseCardFromPanel(item.text);
             return;
           }
@@ -11901,7 +11919,7 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
           edit.className = "panel-edit";
           edit.setAttribute("aria-label", t("\u7F16\u8F91\u526A\u8D34\u677F"));
           edit.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 5 4 4M4 20l4-1 12-12a2.8 2.8 0 0 0-4-4L4 15z"/></svg>';
-          edit.hidden = typeof Native.updateClipboard !== "function";
+          edit.hidden = phrasePicking || typeof Native.updateClipboard !== "function";
           edit.addEventListener("click", (event) => {
             event.stopPropagation();
             this.openPanelEditor(item, "clipboard");
@@ -11909,6 +11927,7 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
           const remove = document.createElement("button");
           remove.type = "button";
           remove.className = "panel-remove";
+          remove.hidden = phrasePicking;
           remove.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M4 4l16 16M20 4L4 20"/></svg>';
           remove.setAttribute("aria-label", t("\u5220\u9664"));
           remove.addEventListener("click", (event) => {
@@ -12147,22 +12166,47 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
     phraseCardOpen() {
       return document.getElementById("phraseCard").classList.contains("open");
     }
-    /** Fill the phrase card's 常用内容 field from a panel item
-     * (clipboard history / favorites), then close the panel back to
-     * the keyboard - the card stays open for the code/rank steps.
-     * Mirrors the retired paste button: 200-char cap with a toast. */
+    updatePhraseDraftClipboard() {
+      const tools = document.getElementById("phraseDraftClipboard");
+      tools.hidden = !!this.editorMode || this.editorSensitive;
+      document.getElementById("phraseDraftCopy").hidden = typeof Native.copyPhraseDraft !== "function";
+    }
+    copyPhraseDraft() {
+      var _a, _b;
+      if (!this.phraseCardOpen() || this.editorMode || this.editorSensitive || typeof Native.copyPhraseDraft !== "function") return;
+      const field = document.getElementById("phraseCardInput");
+      const start = (_a = field.selectionStart) != null ? _a : field.value.length;
+      const end = (_b = field.selectionEnd) != null ? _b : start;
+      const text = start === end ? field.value : field.value.slice(start, end);
+      if (!text) return this.showToast(t("\u8BF7\u5148\u8F93\u5165\u5E38\u7528\u8BED\u6B63\u6587"));
+      this.call(() => Native.copyPhraseDraft(text, this.token));
+    }
+    /** Insert into the phrase body, never into the host editor. */
     fillPhraseCardFromPanel(text) {
+      var _a, _b, _c, _d, _e;
       const clipboard = this.editorMode === "clipboard";
       const input = document.getElementById(clipboard ? "clipboardCardInput" : "phraseCardInput");
       if (!input) return;
-      const value = String(text);
-      input.__imeDeleteSnapshot = null;
-      input.value = clipboard ? value : [...value].slice(0, 200).join("");
-      this.rememberPanelSelection(input);
-      this.reportPanelSelection();
-      if (!clipboard && [...value].length > 200) this.showToast(t("\u5DF2\u622A\u65AD\u81F3 200 \u5B57"));
+      const value = String(text).replace(/\r\n?/g, "\n");
+      if (clipboard || this.editorMode) {
+        input.__imeDeleteSnapshot = null;
+        input.value = clipboard ? value : value.slice(0, 32);
+      } else {
+        const span = (_a = this.panelSpans) == null ? void 0 : _a.get(input);
+        const start = (_c = (_b = span == null ? void 0 : span.start) != null ? _b : input.selectionStart) != null ? _c : input.value.length;
+        const end = (_e = (_d = span == null ? void 0 : span.end) != null ? _d : input.selectionEnd) != null ? _e : start;
+        const room = 200 - (input.value.length - (end - start));
+        let piece = value.slice(0, Math.max(0, room));
+        if (/[\uD800-\uDBFF]$/.test(piece)) piece = piece.slice(0, -1);
+        if (!piece) return this.showToast(t("\u6B63\u6587\u6CA1\u6709\u5269\u4F59\u7A7A\u95F4\uFF0C\u8BF7\u5148\u9009\u4E2D\u8981\u66FF\u6362\u7684\u5185\u5BB9"));
+        input.__imeDeleteSnapshot = null;
+        input.value = input.value.slice(0, start) + piece + input.value.slice(end);
+        input.setSelectionRange(start + piece.length, start + piece.length);
+        if (piece.length < value.length) this.showToast(t("\u6B63\u6587\u6700\u591A 200 \u5B57\uFF0C\u5DF2\u6309\u5269\u4F59\u7A7A\u95F4\u7C98\u8D34"));
+      }
       this.closePanel();
       input.focus();
+      this.reportPanelSelection();
     }
     renderPanelEditorLabels() {
       const clip = this.editorMode === "clipboard";
@@ -12192,6 +12236,7 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
       title.setAttribute("data-i18n", titleKey);
       save.parentElement.insertBefore(clip ? save : cancel, clip ? cancel : save);
       this.renderPhraseGroupPicker();
+      this.updatePhraseDraftClipboard();
     }
     renderPhraseGroupPicker() {
       const row = document.getElementById("phraseCardGroupRow");
@@ -13511,6 +13556,7 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
       const sensitivityChanged = this.editorSensitive !== !!payload.sensitive;
       this.editorSensitive = !!payload.sensitive;
       if (this.editorSensitive) this.dismissClipboardSuggestion();
+      this.updatePhraseDraftClipboard();
       if (sensitivityChanged) {
         this.setCalculatorHistoryOpen(false);
         this.setCalculatorExpression("", 0);
@@ -13713,6 +13759,9 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
     fitCustomRow: /* @__PURE__ */ __name((strip) => keyboard.fitCustomRow(strip), "fitCustomRow"),
     onClipboard: /* @__PURE__ */ __name((payload) => keyboard.onClipboard(payload), "onClipboard"),
     onClipboardEdited: /* @__PURE__ */ __name((payload) => keyboard.onClipboardEdited(payload), "onClipboardEdited"),
+    onPhraseDraftCopied: /* @__PURE__ */ __name((success) => {
+      if (keyboard.phraseCardOpen() && !keyboard.editorMode) keyboard.showToast(t(success ? "\u6B63\u6587\u5DF2\u590D\u5236" : "\u590D\u5236\u6B63\u6587\u5931\u8D25"));
+    }, "onPhraseDraftCopied"),
     onFavorites: /* @__PURE__ */ __name((payload) => keyboard.onFavorites(payload), "onFavorites"),
     onFavoriteGroupError: /* @__PURE__ */ __name(() => keyboard.showToast(t("\u672A\u80FD\u4FDD\u5B58\uFF0C\u8BF7\u68C0\u67E5\u5206\u7EC4\u540D\u79F0\u548C\u77ED\u8BED\u662F\u5426\u91CD\u590D")), "onFavoriteGroupError"),
     onStoresRestored: /* @__PURE__ */ __name((stores) => keyboard.onStoresRestored(stores), "onStoresRestored"),

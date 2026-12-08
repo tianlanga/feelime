@@ -448,6 +448,13 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
         "切换输入法": "Switch input method",
         "剪贴板": "Clipboard",
         "私密剪贴板": "Private clipboard",
+        "复制正文": "Copy text",
+        "从剪贴板粘贴": "Paste from clipboard",
+        "正文已复制": "Text copied",
+        "复制正文失败": "Could not copy text",
+        "请先输入常用语正文": "Enter some phrase text first",
+        "正文最多 200 字，已按剩余空间粘贴": "Pasted what fits within the 200-character limit",
+        "正文没有剩余空间，请先选中要替换的内容": "No room left. Select text to replace first.",
         "常用语": "Phrases",
         "提取类型": "Extraction types",
         "数字": "Digits",
@@ -545,7 +552,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
         });
     }
 
-    const KEYBOARD_VERSION = '3.76.20';
+    const KEYBOARD_VERSION = '3.76.21';
     const PAIR_OPEN_SYMBOLS = new Set(['(', '（', '[', '【', '{', '《', '「', '『']);
     // #39-12 收口：整屏级互斥视图注册表（单一事实源）。统计浮层、
     // 定制面板两轮同款叠层事故的根因是互关调用散装在各个 toggle 里，
@@ -2389,6 +2396,15 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
                 this.call(() => Native.undoClipboardDelete(this.token));
             });
             document.getElementById('panelManage').addEventListener('click', () => this.openPanelEditor(null));
+            for (const id of ['phraseDraftCopy', 'phraseDraftPaste']) {
+                // Keep the textarea's current selection when tapping its tools.
+                document.getElementById(id).addEventListener('mousedown', event => event.preventDefault());
+            }
+            document.getElementById('phraseDraftCopy').addEventListener('click', () => this.copyPhraseDraft());
+            document.getElementById('phraseDraftPaste').addEventListener('click', () => {
+                if (!this.phraseCardOpen() || this.editorMode || this.editorSensitive) return;
+                this.openPanel('clipboard');
+            });
             // The phrase editor input rides above the keyboard;
             // focus redirects native editor writes into it (see setPanelInput).
             const editorInput = document.getElementById('panelEditorInput');
@@ -13369,8 +13385,9 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
             document.querySelectorAll('[data-panel-tab]').forEach(button => {
                 button.classList.toggle('active', button.dataset.panelTab === this.panelTab);
             });
-            document.getElementById('panelClear').hidden = this.panelTab !== 'clipboard';
-            document.getElementById('panelManage').hidden = this.panelTab !== 'favorites';
+            const phrasePicking = this.phraseCardOpen() && !this.editorMode;
+            document.getElementById('panelClear').hidden = this.panelTab !== 'clipboard' || phrasePicking;
+            document.getElementById('panelManage').hidden = this.panelTab !== 'favorites' || phrasePicking;
             this.renderPanel();
             // A fresh entry always starts at the newest item; live mutations keep position.
             if (this.panelTab === 'clipboard' && resetScroll) document.getElementById('panelList').scrollTop = 0;
@@ -13524,7 +13541,8 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
             this.renderFavoriteGroups();
             document.getElementById('privateClipboardButton').hidden = this.panelTab !== 'clipboard' ||
                 this.phraseCardOpen() || typeof Native.openPrivateClipboard !== 'function';
-            document.getElementById('panelUndoDelete').hidden = this.panelTab !== 'clipboard' || !this.clipboardCanUndo;
+            const phrasePicking = this.phraseCardOpen() && !this.editorMode;
+            document.getElementById('panelUndoDelete').hidden = this.panelTab !== 'clipboard' || !this.clipboardCanUndo || phrasePicking;
             const list = document.getElementById('panelList');
             // #67 颜文字 tab：分类 chips + 网格（静态数据，不走剪贴板/
             // 常用语的条目模型——上屏走 commitText（是输入，进统计）。
@@ -13551,7 +13569,7 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
                 const row = document.createElement('div');
                 row.className = 'panel-item';
                 row.dataset.itemId = item.id;
-                const tooLong = [...item.text].length > (this.panelTab === 'clipboard' ? this.clipboardPasteLimit : MAX_COMMIT_CODE_POINTS);
+                const tooLong = !phrasePicking && [...item.text].length > (this.panelTab === 'clipboard' ? this.clipboardPasteLimit : MAX_COMMIT_CODE_POINTS);
                 if (tooLong) row.classList.add('disabled');
 
                 const commit = () => {
@@ -13559,6 +13577,7 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
                     // 编辑卡开着时面板是取材区：条目填充进「常用内容」
                     // 输入框而不是上屏（验收反馈 #19 的第三版语义）。
                     if (this.phraseCardOpen()) {
+                        if (this.panelTab === 'clipboard' && this.editorSensitive) return;
                         this.fillPhraseCardFromPanel(item.text);
                         return;
                     }
@@ -13586,10 +13605,11 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
                     edit.type = 'button'; edit.className = 'panel-edit';
                     edit.setAttribute('aria-label', t('编辑剪贴板'));
                     edit.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 5 4 4M4 20l4-1 12-12a2.8 2.8 0 0 0-4-4L4 15z"/></svg>';
-                    edit.hidden = typeof Native.updateClipboard !== 'function';
+                    edit.hidden = phrasePicking || typeof Native.updateClipboard !== 'function';
                     edit.addEventListener('click', event => { event.stopPropagation(); this.openPanelEditor(item, 'clipboard'); });
                     const remove = document.createElement('button'); remove.type = 'button';
                     remove.className = 'panel-remove';
+                    remove.hidden = phrasePicking;
                     remove.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M4 4l16 16M20 4L4 20"/></svg>';
                     remove.setAttribute('aria-label', t("删除"));
                     remove.addEventListener('click', event => {
@@ -13850,22 +13870,47 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
             return document.getElementById('phraseCard').classList.contains('open');
         }
 
-        /** Fill the phrase card's 常用内容 field from a panel item
-         * (clipboard history / favorites), then close the panel back to
-         * the keyboard - the card stays open for the code/rank steps.
-         * Mirrors the retired paste button: 200-char cap with a toast. */
+        updatePhraseDraftClipboard() {
+            const tools = document.getElementById('phraseDraftClipboard');
+            tools.hidden = !!this.editorMode || this.editorSensitive;
+            document.getElementById('phraseDraftCopy').hidden = typeof Native.copyPhraseDraft !== 'function';
+        }
+
+        copyPhraseDraft() {
+            if (!this.phraseCardOpen() || this.editorMode || this.editorSensitive || typeof Native.copyPhraseDraft !== 'function') return;
+            const field = document.getElementById('phraseCardInput');
+            const start = field.selectionStart ?? field.value.length;
+            const end = field.selectionEnd ?? start;
+            const text = start === end ? field.value : field.value.slice(start, end);
+            if (!text) return this.showToast(t('请先输入常用语正文'));
+            this.call(() => Native.copyPhraseDraft(text, this.token));
+        }
+
+        /** Insert into the phrase body, never into the host editor. */
         fillPhraseCardFromPanel(text) {
             const clipboard = this.editorMode === 'clipboard';
             const input = document.getElementById(clipboard ? 'clipboardCardInput' : 'phraseCardInput');
             if (!input) return;
-            const value = String(text);
-            input.__imeDeleteSnapshot = null; // 直接赋值不触发 input，显式清
-            input.value = clipboard ? value : [...value].slice(0, 200).join('');
-            this.rememberPanelSelection(input);
-            this.reportPanelSelection();
-            if (!clipboard && [...value].length > 200) this.showToast(t("已截断至 200 字"));
+            const value = String(text).replace(/\r\n?/g, '\n');
+            if (clipboard || this.editorMode) {
+                input.__imeDeleteSnapshot = null;
+                input.value = clipboard ? value : value.slice(0, 32);
+            } else {
+                const span = this.panelSpans?.get(input);
+                const start = span?.start ?? input.selectionStart ?? input.value.length;
+                const end = span?.end ?? input.selectionEnd ?? start;
+                const room = 200 - (input.value.length - (end - start));
+                let piece = value.slice(0, Math.max(0, room));
+                if (/[\uD800-\uDBFF]$/.test(piece)) piece = piece.slice(0, -1);
+                if (!piece) return this.showToast(t('正文没有剩余空间，请先选中要替换的内容'));
+                input.__imeDeleteSnapshot = null;
+                input.value = input.value.slice(0, start) + piece + input.value.slice(end);
+                input.setSelectionRange(start + piece.length, start + piece.length);
+                if (piece.length < value.length) this.showToast(t('正文最多 200 字，已按剩余空间粘贴'));
+            }
             this.closePanel();
             input.focus();
+            this.reportPanelSelection();
         }
 
         renderPanelEditorLabels() {
@@ -13897,6 +13942,7 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
             title.setAttribute('data-i18n', titleKey);
             save.parentElement.insertBefore(clip ? save : cancel, clip ? cancel : save);
             this.renderPhraseGroupPicker();
+            this.updatePhraseDraftClipboard();
         }
 
         renderPhraseGroupPicker() {
@@ -15657,6 +15703,7 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
             const sensitivityChanged = this.editorSensitive !== !!payload.sensitive;
             this.editorSensitive = !!payload.sensitive;
             if (this.editorSensitive) this.dismissClipboardSuggestion();
+            this.updatePhraseDraftClipboard();
             if (sensitivityChanged) {
                 this.setCalculatorHistoryOpen(false);
                 this.setCalculatorExpression('', 0);
@@ -15872,6 +15919,9 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
         fitCustomRow: strip => keyboard.fitCustomRow(strip),
         onClipboard: payload => keyboard.onClipboard(payload),
         onClipboardEdited: payload => keyboard.onClipboardEdited(payload),
+        onPhraseDraftCopied: success => {
+            if (keyboard.phraseCardOpen() && !keyboard.editorMode) keyboard.showToast(t(success ? '正文已复制' : '复制正文失败'));
+        },
         onFavorites: payload => keyboard.onFavorites(payload),
         onFavoriteGroupError: () => keyboard.showToast(t('未能保存，请检查分组名称和短语是否重复')),
         onStoresRestored: stores => keyboard.onStoresRestored(stores),

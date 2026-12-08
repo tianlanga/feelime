@@ -5797,6 +5797,19 @@ class FeelimeService : InputMethodService(), AsrEngine.Listener, InkEngineListen
                 onMain { coordinator.deleteCandidate(candidateId) }
             }
 
+        /** Only explicit copies from the open phrase editor use the system clipboard. */
+        @JavascriptInterface
+        fun copyPhraseDraft(text: String, token: String) = guarded(token, limited = true) {
+            if (!isInputViewShown || !panelInputRequested || isSensitiveEditor() ||
+                !isValidCommitPayload(text, 200) || text.length > 200) return@guarded
+            val success = runCatching {
+                val manager = getSystemService(android.content.ClipboardManager::class.java) ?: return@runCatching false
+                manager.setPrimaryClip(android.content.ClipData.newPlainText("Feelime", text))
+                true
+            }.getOrDefault(false)
+            evaluate("window.Feelime && window.Feelime.onPhraseDraftCopied && window.Feelime.onPhraseDraftCopied($success)")
+        }
+
         @JavascriptInterface
         fun getClipboard(token: String) = guarded(token, limited = false) {
             onMain { pushClipboard() }

@@ -8378,6 +8378,38 @@ test('empty panel collapses the list block instead of a blank slab', () => {
     equal(world.$('panelLayer').dataset.empty, undefined, 'content clears the mark');
 });
 
+test('phrase draft copies selection and pastes at its caret without sending host text', () => {
+    const w = fresh();
+    w.tap(w.$('favoritesButton'));
+    w.tap(w.$('panelManage'));
+    const field = w.$('phraseCardInput');
+    assert(!w.$('phraseDraftClipboard').hidden, 'draft clipboard actions are visible');
+    field.value = '前旧后';
+    field.setSelectionRange(1, 2);
+    w.tap(w.$('phraseDraftCopy'));
+    equal(w.native.of('copyPhraseDraft')[0].args[0], '旧', 'copy reads only the selected draft text');
+    field.setSelectionRange(2, 2);
+    w.tap(w.$('phraseDraftCopy'));
+    equal(w.native.of('copyPhraseDraft')[1].args[0], '前旧后', 'no selection copies the whole draft');
+    field.setSelectionRange(1, 2);
+    w.tap(w.$('phraseDraftPaste'));
+    w.clipboard([{id:'c8', text:'😀新', time:1}]);
+    const row = w.$('panelList').querySelector('.panel-item');
+    assert(row.querySelector('.panel-remove').hidden, 'picker does not offer destructive history actions');
+    w.tap(row);
+    equal(field.value, '前😀新后', 'replacement touches only the selected range');
+    equal(field.selectionStart, 4, 'caret follows inserted text');
+    w.tap(w.$('phraseDraftPaste'));
+    w.clipboard([{id:'c9', text:'甲', time:1}]);
+    w.tap(w.$('panelList').querySelector('.panel-item'));
+    equal(field.value, '前😀新甲后', 'next paste inserts at caret');
+    equal(w.native.of('pasteText').length + w.native.of('commitText').length, 0, 'host never receives the draft');
+    w.context.Feelime.onEditorInfo({sensitive:true});
+    assert(w.$('phraseDraftClipboard').hidden, 'sensitive editor hides clipboard tools');
+    w.tap(w.$('phraseDraftCopy'));
+    equal(w.native.of('copyPhraseDraft').length, 2, 'sensitive editor cannot copy');
+});
+
 test('phrase card stays open while the panel picks content (验收反馈)', () => {
     const world = fresh();
     world.tap(world.$('favoritesButton'));
@@ -8397,8 +8429,10 @@ test('phrase card stays open while the panel picks content (验收反馈)', () =
     equal(world.native.of('commitText').length, 0, 'nothing committed to the editor');
     assert(world.$('panelLayer').hidden, 'panel closes after the pick');
     assert(!world.$('phraseCard').hidden, 'card stays for code/rank');
-    // 超长条目按 200 字截断（>2000 才禁用，200-2000 之间填充+截断）。
-    world.tap(world.$('clipboardButton'));
+    // 在剩余空间内插入，不能静默覆盖之前的草稿。
+    const field = world.$('phraseCardInput');
+    field.setSelectionRange(field.value.length, field.value.length);
+    world.tap(world.$('phraseDraftPaste'));
     world.clipboard([{ id: 'c2', time: 2, text: 'y'.repeat(250) }]);
     world.tap(world.document.querySelectorAll('.panel-item')[0]);
     equal(world.document.getElementById('phraseCardInput').value.length, 200,

@@ -3610,3 +3610,10 @@ body.landscape .calc-key { font-size: 22px; }
 }
 
 #privateClipboardButton { align-self: flex-start; margin: 0 8px 4px; min-height: 28px; }
+
+#phraseDraftClipboard { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; min-width: 0; }
+#phraseDraftClipboard[hidden], #phraseDraftCopy[hidden] { display: none; }
+#phraseDraftClipboard button { min-height: 28px; }
+@media (max-height: 420px) {
+    body.landscape #phraseDraftClipboard { grid-column: 1; grid-row: 3; margin-top: 0; }
+}

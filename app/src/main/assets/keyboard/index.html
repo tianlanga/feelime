@@ -113,8 +113,10 @@
                       placeholder="输入常用内容" data-i18n-placeholder="输入常用内容" aria-label="常用语内容" data-i18n-aria-label="常用语内容"></textarea>
             <textarea id="clipboardCardInput" class="phrase-input pc-input" rows="4" hidden
                       placeholder="剪贴板内容" data-i18n-placeholder="剪贴板内容" aria-label="剪贴板内容" data-i18n-aria-label="剪贴板内容"></textarea>
-            <!-- issue #19 的「从剪贴板粘贴」按钮已撤下：工具栏剪贴板面板
-                 本就支持选历史条目上屏，编辑卡不再放第二条通道。 -->
+            <div id="phraseDraftClipboard" hidden>
+                <button id="phraseDraftCopy" class="kaomoji-chip" type="button" data-i18n="复制正文">复制正文</button>
+                <button id="phraseDraftPaste" class="kaomoji-chip" type="button" data-i18n="从剪贴板粘贴">从剪贴板粘贴</button>
+            </div>
             <label class="pc-code-label" for="phraseCardCode"><span data-i18n="输入码">输入码</span> <small data-i18n="留空时自动生成">留空时自动生成</small></label>
             <!-- The code field shares one row with the rank stepper -
                  the code input narrows and the freed space holds 位次 -/+. -->
