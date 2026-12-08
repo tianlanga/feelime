@@ -6,8 +6,17 @@
     <string name="private_clip_copy">复制选区</string>
     <string name="private_clip_paste">主动粘贴</string>
     <string name="private_clip_clear">清除</string>
-    <string name="private_clip_unavailable">请先选中文字；当前应用也可能不允许读取密码选区</string>
+    <string name="private_clip_unavailable">无法读取选区：当前应用未提供选区，或选区超过 1024 字符。</string>
     <string name="private_clip_saved">已复制到私密剪贴板</string>
     <string name="private_clip_finish_input">请先结束当前输入，再粘贴</string>
     <string name="private_clip_rejected">当前输入框未接受粘贴</string>
+    <string name="private_clip_select_hint">先在输入框选中文字，或点「全选」，再点「复制选区」。</string>
+    <string name="private_clip_select_all">全选</string>
+    <string name="private_clip_selection_requested">已请求全选，请点「复制选区」。</string>
+    <string name="private_clip_select_failed">当前输入框未接受全选。</string>
+    <string name="private_clip_reading">正在读取选区…</string>
+    <string name="private_clip_no_selection">没有可读取的选区。请先全选；部分密码框禁止读取。</string>
+    <string name="private_clip_timeout">读取选区超时，请重试。</string>
+    <string name="private_clip_editor_changed">输入框或选区已变化，请重新复制。</string>
+    <string name="private_clip_saved_hint">已保存。长按星号显示 3 秒；内容仅在内存保留 5 分钟。</string>
 </resources>

@@ -65,6 +65,7 @@ class FeelimeService : InputMethodService(), AsrEngine.Listener, InkEngineListen
     private val privateClip = PrivateClipboard { android.os.SystemClock.elapsedRealtime() }
     private var privateClipPanel: View? = null
     private var privateClipLabel: PrivateClipPreview? = null
+    private var privateClipStatus: TextView? = null
     private var privateClipPaste: Button? = null
     private var privateClipClear: Button? = null
     private var privateClipSecureWindow: android.view.Window? = null
@@ -1587,11 +1588,9 @@ class FeelimeService : InputMethodService(), AsrEngine.Listener, InkEngineListen
             panel.getLocationInWindow(bounds)
             outInsets.touchableInsets = android.inputmethodservice.InputMethodService.Insets.TOUCHABLE_INSETS_REGION
             outInsets.touchableRegion.set(bounds[0], bounds[1], bounds[0] + panel.width, bounds[1] + panel.height)
-            if (floatingActive) {
-                val decorH = window?.window?.decorView?.height ?: 0
-                outInsets.contentTopInsets = decorH
-                outInsets.visibleTopInsets = decorH
-            }
+            val top = if (floatingActive) window?.window?.decorView?.height ?: 0 else floatBandPx().coerceAtLeast(0)
+            outInsets.contentTopInsets = top
+            outInsets.visibleTopInsets = top
             return
         }
         if (floatingActive) {
@@ -3490,19 +3489,25 @@ class FeelimeService : InputMethodService(), AsrEngine.Listener, InkEngineListen
         main.removeCallbacks(maskPrivateClip)
         privateClipLabel?.revealed = false
         privateClipLabel = null
+        privateClipStatus = null
         privateClipPaste = null
         privateClipClear = null
         privateClipPanel?.let { (it.parent as? ViewGroup)?.removeView(it) }
         privateClipPanel = null
         privateClipSecureWindow?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
         privateClipSecureWindow = null
+        inputViewHost?.requestLayout()
+    }
+
+    private fun setPrivateClipStatus(message: Int) {
+        privateClipStatus?.setText(message)
     }
 
     private fun openPrivateClipboard() {
         if (!isInputViewShown || panelInputActive || panelInputRequested || privateClipPanel != null) return
         val host = inputViewHost ?: return
         val imeWindow = window?.window ?: return
-        val connection = currentInputConnection ?: return
+        if (currentInputConnection == null) return
         val generation = inputConnectionGeneration
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -3543,9 +3548,14 @@ class FeelimeService : InputMethodService(), AsrEngine.Listener, InkEngineListen
         }
         privateClipLabel = content
         panel.addView(content, LinearLayout.LayoutParams(-1, -2))
-        panel.addView(label(R.string.private_clip_hint))
+        privateClipStatus = label(R.string.private_clip_select_hint).apply {
+            textSize = 12f
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+            minLines = 2
+        }
+        panel.addView(privateClipStatus, LinearLayout.LayoutParams(-1, -2))
         val actions = LinearLayout(this).apply { gravity = Gravity.CENTER; isBaselineAligned = false }
-        fun action(res: Int, click: () -> Unit): Button = Button(this).apply {
+        fun action(res: Int, row: LinearLayout = actions, click: () -> Unit): Button = Button(this).apply {
             setText(res)
             isAllCaps = false
             minWidth = 0
@@ -3554,11 +3564,19 @@ class FeelimeService : InputMethodService(), AsrEngine.Listener, InkEngineListen
             textSize = 12f
             filterTouchesWhenObscured = true
             setOnClickListener { click() }
-            actions.addView(this, LinearLayout.LayoutParams(0, dp(44), 1f))
+            row.addView(this, LinearLayout.LayoutParams(0, dp(42), 1f))
         }
-        if (isSensitiveEditor()) action(R.string.private_clip_copy) { capturePrivateClip(connection, generation) }
-        privateClipPaste = action(R.string.private_clip_paste) { pastePrivateClip(connection, generation) }
-        privateClipClear = action(R.string.private_clip_clear) { clearPrivateClip() }
+        val copyActions = LinearLayout(this).apply { isBaselineAligned = false }
+        action(R.string.private_clip_select_all, copyActions) { selectAllForPrivateClip(generation) }
+        action(R.string.private_clip_copy, copyActions) { capturePrivateClip(generation) }
+        panel.addView(copyActions, LinearLayout.LayoutParams(-1, -2))
+        privateClipPaste = action(R.string.private_clip_paste) {
+            currentInputConnection?.let { pastePrivateClip(it, generation) }
+        }
+        privateClipClear = action(R.string.private_clip_clear) {
+            clearPrivateClip()
+            setPrivateClipStatus(R.string.private_clip_select_hint)
+        }
         action(android.R.string.cancel) { closePrivateClipPanel() }
         panel.addView(actions, LinearLayout.LayoutParams(-1, -2))
         // Never show clear text in a capturable window. Remove only the flag
@@ -3569,21 +3587,35 @@ class FeelimeService : InputMethodService(), AsrEngine.Listener, InkEngineListen
         }
         privateClipPanel = panel
         host.addView(panel, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
+        host.requestLayout()
         refreshPrivateClipPanel()
     }
 
-    private fun capturePrivateClip(connection: InputConnection, generation: Long) {
-        if (privateClipPanel == null || !isInputViewShown || !isSensitiveEditor() ||
-            currentInputConnection !== connection || inputConnectionGeneration != generation || panelInputActive) return
+    private fun selectAllForPrivateClip(generation: Long) {
+        if (generation != inputConnectionGeneration || privateClipPanel == null || !isInputViewShown ||
+            panelInputActive || panelInputRequested) return
+        val connection = currentInputConnection ?: return
+        privateClipRequest += 1
+        coordinator.onUntrackedEditorMutation()
+        val sent = runCatching { connection.performContextMenuAction(android.R.id.selectAll) }.getOrDefault(false)
+        setPrivateClipStatus(if (sent) R.string.private_clip_selection_requested else R.string.private_clip_select_failed)
+    }
+
+    private fun capturePrivateClip(generation: Long) {
+        val connection = currentInputConnection ?: return setPrivateClipStatus(R.string.private_clip_editor_changed)
+        if (privateClipPanel == null || !isInputViewShown || inputConnectionGeneration != generation ||
+            panelInputActive || panelInputRequested) return setPrivateClipStatus(R.string.private_clip_editor_changed)
         val selection = hostSelectionSeq
+        val hasSelection = hostSelectionStart >= 0 && hostSelectionEnd >= 0 && hostSelectionStart != hostSelectionEnd
         val request = ++privateClipRequest
+        setPrivateClipStatus(R.string.private_clip_reading)
         var complete = false
         main.postDelayed({
             if (!complete && request == privateClipRequest) {
                 complete = true
-                privateClipToast(R.string.private_clip_unavailable)
+                setPrivateClipStatus(R.string.private_clip_timeout)
             }
-        }, 1200L)
+        }, 2500L)
         cursorQueryExecutor.execute {
             // Ask only for the existing selection, without styles. Do not fall
             // back to surrounding text, extracted-field reads, or system Copy.
@@ -3595,17 +3627,19 @@ class FeelimeService : InputMethodService(), AsrEngine.Listener, InkEngineListen
             }.getOrNull()
             main.post {
                 try {
-                    if (!complete && request == privateClipRequest && privateClipPanel != null && isInputViewShown &&
-                        isSensitiveEditor() && currentInputConnection === connection && inputConnectionGeneration == generation &&
-                        hostSelectionSeq == selection && !panelInputActive) {
-                        complete = true
-                        if (chars != null && chars.none { it.isISOControl() }) {
+                    if (complete || request != privateClipRequest || privateClipPanel == null) return@post
+                    complete = true
+                    if (!isInputViewShown || currentInputConnection !== connection || inputConnectionGeneration != generation ||
+                        hostSelectionSeq != selection || panelInputActive || panelInputRequested) {
+                        setPrivateClipStatus(R.string.private_clip_editor_changed)
+                    } else {
+                        if (chars != null && chars.none { it == '\u0000' }) {
                             privateClip.replace(chars)
                             main.removeCallbacks(expirePrivateClip)
                             main.postDelayed(expirePrivateClip, PrivateClipboard.LIFETIME_MS)
                             refreshPrivateClipPanel()
-                            privateClipToast(R.string.private_clip_saved)
-                        } else privateClipToast(R.string.private_clip_unavailable)
+                            setPrivateClipStatus(R.string.private_clip_saved_hint)
+                        } else setPrivateClipStatus(if (hasSelection) R.string.private_clip_unavailable else R.string.private_clip_no_selection)
                     }
                 } finally {
                     chars?.fill('\u0000')
@@ -4220,6 +4254,11 @@ class FeelimeService : InputMethodService(), AsrEngine.Listener, InkEngineListen
             }
             onMain {
                 val connection = currentInputConnection ?: return@onMain
+                if (isSensitiveEditor() && (id == android.R.id.copy || id == android.R.id.cut)) {
+                    openPrivateClipboard()
+                    if (privateClipPanel != null && id == android.R.id.copy) capturePrivateClip(inputConnectionGeneration)
+                    return@onMain
+                }
                 if (id != android.R.id.copy) coordinator.onUntrackedEditorMutation()
                 connection.performContextMenuAction(id)
             }

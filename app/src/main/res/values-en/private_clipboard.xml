@@ -6,8 +6,17 @@
     <string name="private_clip_copy">Copy selection</string>
     <string name="private_clip_paste">Paste here</string>
     <string name="private_clip_clear">Clear</string>
-    <string name="private_clip_unavailable">Select some text first. This app may not expose password selections.</string>
+    <string name="private_clip_unavailable">Could not read the selection. The app did not expose it, or it exceeds 1024 characters.</string>
     <string name="private_clip_saved">Copied to private clipboard</string>
     <string name="private_clip_finish_input">Finish typing before pasting</string>
     <string name="private_clip_rejected">This field did not accept the paste</string>
+    <string name="private_clip_select_hint">Select text in the field, or tap Select all, then tap Copy selection.</string>
+    <string name="private_clip_select_all">Select all</string>
+    <string name="private_clip_selection_requested">Select all requested. Tap Copy selection.</string>
+    <string name="private_clip_select_failed">This field did not accept Select all.</string>
+    <string name="private_clip_reading">Reading selection…</string>
+    <string name="private_clip_no_selection">No readable selection. Try Select all. Some password fields block reading.</string>
+    <string name="private_clip_timeout">Reading the selection timed out. Try again.</string>
+    <string name="private_clip_editor_changed">The field or selection changed. Copy again.</string>
+    <string name="private_clip_saved_hint">Saved. Long-press the stars to show the text for 3 seconds. Kept in memory for 5 minutes.</string>
 </resources>
