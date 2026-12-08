@@ -789,6 +789,7 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
     "\u63A7\u5236\u952E": "Control keys",
     "\u5207\u6362\u8F93\u5165\u6CD5": "Switch input method",
     "\u526A\u8D34\u677F": "Clipboard",
+    "\u79C1\u5BC6\u526A\u8D34\u677F": "Private clipboard",
     "\u5E38\u7528\u8BED": "Phrases",
     "\u63D0\u53D6\u7C7B\u578B": "Extraction types",
     "\u6570\u5B57": "Digits",
@@ -886,7 +887,7 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
     });
   }
   __name(translateStaticUi, "translateStaticUi");
-  const KEYBOARD_VERSION = "3.76.19";
+  const KEYBOARD_VERSION = "3.76.20";
   const PAIR_OPEN_SYMBOLS = /* @__PURE__ */ new Set(["(", "\uFF08", "[", "\u3010", "{", "\u300A", "\u300C", "\u300E"]);
   const EXCLUSIVE_VIEWS = {
     settings: { el: "settingsPanel", openClass: "open", close: "closeSettingsPanel", returnField: "settingsReturnLayer" },
@@ -2663,6 +2664,11 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
           this.call(() => Native.clearClipboard(this.token));
         } else {
           this.armPanelClear(true);
+        }
+      });
+      document.getElementById("privateClipboardButton").addEventListener("click", () => {
+        if (this.panelTab === "clipboard" && !this.phraseCardOpen() && typeof Native.openPrivateClipboard === "function") {
+          this.call(() => Native.openPrivateClipboard(this.token));
         }
       });
       this.bindPressFeedback(document.getElementById("panelUndoDelete"));
@@ -11845,6 +11851,7 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
     }
     renderPanel() {
       this.renderFavoriteGroups();
+      document.getElementById("privateClipboardButton").hidden = this.panelTab !== "clipboard" || this.phraseCardOpen() || typeof Native.openPrivateClipboard !== "function";
       document.getElementById("panelUndoDelete").hidden = this.panelTab !== "clipboard" || !this.clipboardCanUndo;
       const list = document.getElementById("panelList");
       if (this.panelTab === "kaomoji") {

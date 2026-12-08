@@ -447,6 +447,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
         "控制键": "Control keys",
         "切换输入法": "Switch input method",
         "剪贴板": "Clipboard",
+        "私密剪贴板": "Private clipboard",
         "常用语": "Phrases",
         "提取类型": "Extraction types",
         "数字": "Digits",
@@ -544,7 +545,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
         });
     }
 
-    const KEYBOARD_VERSION = '3.76.19';
+    const KEYBOARD_VERSION = '3.76.20';
     const PAIR_OPEN_SYMBOLS = new Set(['(', '（', '[', '【', '{', '《', '「', '『']);
     // #39-12 收口：整屏级互斥视图注册表（单一事实源）。统计浮层、
     // 定制面板两轮同款叠层事故的根因是互关调用散装在各个 toggle 里，
@@ -2376,6 +2377,11 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
                     this.call(() => Native.clearClipboard(this.token));
                 } else {
                     this.armPanelClear(true);
+                }
+            });
+            document.getElementById('privateClipboardButton').addEventListener('click', () => {
+                if (this.panelTab === 'clipboard' && !this.phraseCardOpen() && typeof Native.openPrivateClipboard === 'function') {
+                    this.call(() => Native.openPrivateClipboard(this.token));
                 }
             });
             this.bindPressFeedback(document.getElementById('panelUndoDelete'));
@@ -13516,6 +13522,8 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
 
         renderPanel() {
             this.renderFavoriteGroups();
+            document.getElementById('privateClipboardButton').hidden = this.panelTab !== 'clipboard' ||
+                this.phraseCardOpen() || typeof Native.openPrivateClipboard !== 'function';
             document.getElementById('panelUndoDelete').hidden = this.panelTab !== 'clipboard' || !this.clipboardCanUndo;
             const list = document.getElementById('panelList');
             // #67 颜文字 tab：分类 chips + 网格（静态数据，不走剪贴板/

@@ -3608,3 +3608,5 @@ body.landscape .calc-key { font-size: 22px; }
 @media (max-height: 420px) {
     #clipboardExtractTokens { max-height: 52px; }
 }
+
+#privateClipboardButton { align-self: flex-start; margin: 0 8px 4px; min-height: 28px; }

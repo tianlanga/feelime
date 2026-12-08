@@ -1,0 +1,13 @@
+<resources>
+    <string name="private_clip_title">Private clipboard</string>
+    <string name="private_clip_empty">No private content</string>
+    <string name="private_clip_masked">Private content hidden. Long-press to reveal briefly.</string>
+    <string name="private_clip_hint">Long-press to reveal for 3 seconds. Kept in memory for 5 minutes.</string>
+    <string name="private_clip_copy">Copy selection</string>
+    <string name="private_clip_paste">Paste here</string>
+    <string name="private_clip_clear">Clear</string>
+    <string name="private_clip_unavailable">Select some text first. This app may not expose password selections.</string>
+    <string name="private_clip_saved">Copied to private clipboard</string>
+    <string name="private_clip_finish_input">Finish typing before pasting</string>
+    <string name="private_clip_rejected">This field did not accept the paste</string>
+</resources>
