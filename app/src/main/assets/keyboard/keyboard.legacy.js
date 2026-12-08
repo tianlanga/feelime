@@ -790,6 +790,18 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
     "\u5207\u6362\u8F93\u5165\u6CD5": "Switch input method",
     "\u526A\u8D34\u677F": "Clipboard",
     "\u5E38\u7528\u8BED": "Phrases",
+    "\u63D0\u53D6\u7C7B\u578B": "Extraction types",
+    "\u6570\u5B57": "Digits",
+    "\u5B57\u6BCD": "Latin letters",
+    "\u6587\u5B57": "Other writing",
+    "\u63D0\u53D6": "Extract",
+    "\u53BB\u7A7A\u683C": "Remove spaces",
+    "\u6309\u7B26\u53F7\u5206\u884C": "Split on symbols",
+    "\u64A4\u9500\u5904\u7406": "Undo transform",
+    "\u53E6\u5B58": "Save copy",
+    "\u8BF7\u9009\u62E9\u63D0\u53D6\u7C7B\u578B": "Select what to extract",
+    "\u6CA1\u6709\u5339\u914D\u5185\u5BB9": "No matching content",
+    "\u5DF2\u53E6\u5B58\u5230\u526A\u8D34\u677F\u5386\u53F2": "Saved to clipboard history",
     "\u5168\u90E8\u77ED\u8BED": "All",
     "\u672A\u5206\u7EC4": "Ungrouped",
     "\u77ED\u8BED\u5206\u7EC4": "Phrase group",
@@ -868,7 +880,7 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
     });
   }
   __name(translateStaticUi, "translateStaticUi");
-  const KEYBOARD_VERSION = "3.76.17";
+  const KEYBOARD_VERSION = "3.76.18";
   const PAIR_OPEN_SYMBOLS = /* @__PURE__ */ new Set(["(", "\uFF08", "[", "\u3010", "{", "\u300A", "\u300C", "\u300E"]);
   const EXCLUSIVE_VIEWS = {
     settings: { el: "settingsPanel", openClass: "open", close: "closeSettingsPanel", returnField: "settingsReturnLayer" },
@@ -2673,6 +2685,20 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
       document.getElementById("panelEditorSave").addEventListener("click", () => this.savePanelEditor());
       document.getElementById("panelEditorCancel").addEventListener("click", () => this.closePanelEditor());
       document.getElementById("phraseCardSave").addEventListener("click", () => this.savePanelEditor());
+      document.getElementById("clipboardSaveCopy").addEventListener("click", () => this.savePanelEditor("copy"));
+      document.querySelectorAll("[data-clip-filter]").forEach((button) => button.addEventListener("click", () => {
+        const selected = button.getAttribute("aria-pressed") !== "true";
+        button.setAttribute("aria-pressed", String(selected));
+        button.classList.toggle("active", selected);
+      }));
+      for (const [id, action] of [
+        ["clipboardExtract", "extract"],
+        ["clipboardRemoveSpaces", "spaces"],
+        ["clipboardSplitSymbols", "split"],
+        ["clipboardUndoEdit", "undo"]
+      ]) {
+        document.getElementById(id).addEventListener("click", () => this.transformClipboardDraft(action));
+      }
       document.getElementById("phraseCardCancel").addEventListener("click", () => {
         if (this.editorMode === "clipboard") this.savePanelEditor("paste");
         else this.closePanelEditor();
@@ -12141,6 +12167,10 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
       cancel.setAttribute("data-i18n", clip ? "\u7C98\u8D34" : "\u53D6\u6D88");
       cancel.setAttribute("data-i18n-aria-label", clip ? "\u7C98\u8D34" : "\u53D6\u6D88");
       save.disabled = !!this.clipboardEditPending;
+      document.getElementById("clipboardEditTools").hidden = !clip;
+      const copy = document.getElementById("clipboardSaveCopy");
+      copy.hidden = !clip || typeof Native.saveClipboardCopy !== "function";
+      copy.disabled = !!this.clipboardEditPending;
       title.setAttribute("data-i18n", titleKey);
       save.parentElement.insertBefore(clip ? save : cancel, clip ? cancel : save);
       this.renderPhraseGroupPicker();
@@ -12177,15 +12207,59 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
         button.setAttribute("aria-pressed", String(selected));
       }
     }
+    transformClipboardDraft(action) {
+      if (this.editorMode !== "clipboard" || !this.phraseCardOpen()) return;
+      const input = document.getElementById("clipboardCardInput");
+      const text = input.value;
+      const start = input.selectionStart || 0;
+      const end = input.selectionEnd || 0;
+      if (action === "undo") {
+        const undo = this.clipboardTransformUndo;
+        if (!undo || undo.result !== text) return;
+        this.clipboardTransformUndo = null;
+        this.setClipboardDraft(input, undo.text, undo.start, undo.end);
+        return;
+      }
+      const partial = end > start;
+      const source = partial ? text.slice(start, end) : text;
+      let result;
+      if (action === "extract") {
+        const types = [...document.querySelectorAll("[data-clip-filter]")].filter((button) => button.getAttribute("aria-pressed") === "true").map((button) => button.dataset.clipFilter);
+        if (!types.length) return this.showToast(t("\u8BF7\u9009\u62E9\u63D0\u53D6\u7C7B\u578B"));
+        result = source.replace(new RegExp("([\\p{L}\\p{Nd}])(\\p{M}*)|[^]", "gu"), (match, base) => {
+          if (!base) return "";
+          const type = new RegExp("\\p{Nd}", "u").test(base) ? "digits" : new RegExp("\\p{Script=Latin}", "u").test(base) ? "latin" : "other";
+          return types.includes(type) ? match : "";
+        });
+        if (!result) return this.showToast(t("\u6CA1\u6709\u5339\u914D\u5185\u5BB9"));
+      } else if (action === "spaces") {
+        result = source.replace(/[^\S\r\n\u2028\u2029]/gu, "");
+      } else {
+        result = source.split(/[\p{P}\p{S}\s]+/u).filter(Boolean).join("\n");
+        if (!result) return this.showToast(t("\u6CA1\u6709\u5339\u914D\u5185\u5BB9"));
+      }
+      if (result === source) return;
+      const next = partial ? text.slice(0, start) + result + text.slice(end) : result;
+      this.clipboardTransformUndo = { text, start, end, result: next };
+      this.setClipboardDraft(input, next, partial ? start : result.length, (partial ? start : 0) + result.length);
+    }
+    setClipboardDraft(input, text, start, end) {
+      input.value = text;
+      input.__imeDeleteSnapshot = null;
+      input.focus();
+      input.setSelectionRange(start, end);
+      this.reportPanelSelection();
+    }
     onClipboardEdited(payload) {
       const pending = this.clipboardEditPending;
       if (!pending || !payload || payload.requestId !== pending.requestId) return;
       this.clipboardEditPending = null;
       document.getElementById("phraseCardSave").disabled = false;
+      document.getElementById("clipboardSaveCopy").disabled = false;
       if (this.editorMode !== "clipboard" || !this.panelEditItem || this.panelEditItem.id !== pending.id) return;
       if (payload.success) {
-        this.panelEditItem = { ...this.panelEditItem, text: pending.text };
-        this.showToast(t("\u5DF2\u4FDD\u5B58"));
+        if (!pending.copy) this.panelEditItem = { ...this.panelEditItem, text: pending.text };
+        this.showToast(t(pending.copy ? "\u5DF2\u53E6\u5B58\u5230\u526A\u8D34\u677F\u5386\u53F2" : "\u5DF2\u4FDD\u5B58"));
       } else this.showToast(t("\u526A\u8D34\u677F\u4FDD\u5B58\u5931\u8D25"));
       document.getElementById("clipboardCardInput").focus();
     }
@@ -12197,6 +12271,11 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
       this.closeItemMenu();
       this.editorMode = kind === "favorites" ? null : kind;
       this.clipboardEditPending = null;
+      this.clipboardTransformUndo = null;
+      document.querySelectorAll("[data-clip-filter]").forEach((button) => {
+        button.setAttribute("aria-pressed", "false");
+        button.classList.remove("active");
+      });
       const card = document.getElementById("phraseCard");
       card.dataset.editor = kind;
       const input = document.getElementById(kind === "clipboard" ? "clipboardCardInput" : "phraseCardInput");
@@ -12272,7 +12351,7 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
     }
     savePanelEditor(action = "save") {
       if (this.editorMode === "clipboard") {
-        if (action === "save" && this.clipboardEditPending) return;
+        if (action !== "paste" && this.clipboardEditPending) return;
         this.clipboardEditorAction = action;
         this.panelSavePending = false;
         this.finishSavePanelEditor();
@@ -12301,9 +12380,13 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
           this.call(() => Native.pasteText(text2, this.token));
         } else {
           const requestId = this.clipboardEditSeq = (this.clipboardEditSeq || 0) + 1;
-          this.clipboardEditPending = { requestId, id: this.panelEditItem.id, text: text2 };
+          const copy = this.clipboardEditorAction === "copy";
+          if (copy && (typeof Native.saveClipboardCopy !== "function" || !text2.trim())) return;
+          this.clipboardEditPending = { requestId, id: this.panelEditItem.id, text: text2, copy };
           document.getElementById("phraseCardSave").disabled = true;
-          this.call(() => Native.updateClipboard(this.panelEditItem.id, text2, requestId, this.token));
+          document.getElementById("clipboardSaveCopy").disabled = true;
+          if (copy) this.call(() => Native.saveClipboardCopy(this.panelEditItem.id, text2, requestId, this.token));
+          else this.call(() => Native.updateClipboard(this.panelEditItem.id, text2, requestId, this.token));
         }
         return;
       }

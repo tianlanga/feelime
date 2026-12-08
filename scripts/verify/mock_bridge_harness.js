@@ -1015,6 +1015,9 @@ class MockNative {
     updateClipboard(id, text, requestId, token) {
         this._record('updateClipboard', [id, text, requestId, token]);
     }
+    saveClipboardCopy(id, text, requestId, token) {
+        this._record('saveClipboardCopy', [id, text, requestId, token]);
+    }
     undoClipboardDelete(token) {
         this._record('undoClipboardDelete', [token]);
     }

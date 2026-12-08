@@ -448,6 +448,18 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
         "切换输入法": "Switch input method",
         "剪贴板": "Clipboard",
         "常用语": "Phrases",
+        "提取类型": "Extraction types",
+        "数字": "Digits",
+        "字母": "Latin letters",
+        "文字": "Other writing",
+        "提取": "Extract",
+        "去空格": "Remove spaces",
+        "按符号分行": "Split on symbols",
+        "撤销处理": "Undo transform",
+        "另存": "Save copy",
+        "请选择提取类型": "Select what to extract",
+        "没有匹配内容": "No matching content",
+        "已另存到剪贴板历史": "Saved to clipboard history",
         "全部短语": "All",
         "未分组": "Ungrouped",
         "短语分组": "Phrase group",
@@ -526,7 +538,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
         });
     }
 
-    const KEYBOARD_VERSION = '3.76.17';
+    const KEYBOARD_VERSION = '3.76.18';
     const PAIR_OPEN_SYMBOLS = new Set(['(', '（', '[', '【', '{', '《', '「', '『']);
     // #39-12 收口：整屏级互斥视图注册表（单一事实源）。统计浮层、
     // 定制面板两轮同款叠层事故的根因是互关调用散装在各个 toggle 里，
@@ -2399,6 +2411,16 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
             document.getElementById('panelEditorCancel').addEventListener('click', () => this.closePanelEditor());
             // Floating phrase card buttons + reflow on resize.
             document.getElementById('phraseCardSave').addEventListener('click', () => this.savePanelEditor());
+            document.getElementById('clipboardSaveCopy').addEventListener('click', () => this.savePanelEditor('copy'));
+            document.querySelectorAll('[data-clip-filter]').forEach(button => button.addEventListener('click', () => {
+                const selected = button.getAttribute('aria-pressed') !== 'true';
+                button.setAttribute('aria-pressed', String(selected));
+                button.classList.toggle('active', selected);
+            }));
+            for (const [id, action] of [['clipboardExtract', 'extract'], ['clipboardRemoveSpaces', 'spaces'],
+                ['clipboardSplitSymbols', 'split'], ['clipboardUndoEdit', 'undo']]) {
+                document.getElementById(id).addEventListener('click', () => this.transformClipboardDraft(action));
+            }
             document.getElementById('phraseCardCancel').addEventListener('click', () => {
                 if (this.editorMode === 'clipboard') this.savePanelEditor('paste');
                 else this.closePanelEditor();
@@ -13849,6 +13871,10 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
             cancel.setAttribute('data-i18n', clip ? '粘贴' : '取消');
             cancel.setAttribute('data-i18n-aria-label', clip ? '粘贴' : '取消');
             save.disabled = !!this.clipboardEditPending;
+            document.getElementById('clipboardEditTools').hidden = !clip;
+            const copy = document.getElementById('clipboardSaveCopy');
+            copy.hidden = !clip || typeof Native.saveClipboardCopy !== 'function';
+            copy.disabled = !!this.clipboardEditPending;
             title.setAttribute('data-i18n', titleKey);
             save.parentElement.insertBefore(clip ? save : cancel, clip ? cancel : save);
             this.renderPhraseGroupPicker();
@@ -13888,15 +13914,64 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
             }
         }
 
+        transformClipboardDraft(action) {
+            if (this.editorMode !== 'clipboard' || !this.phraseCardOpen()) return;
+            const input = document.getElementById('clipboardCardInput');
+            const text = input.value;
+            const start = input.selectionStart || 0;
+            const end = input.selectionEnd || 0;
+            if (action === 'undo') {
+                const undo = this.clipboardTransformUndo;
+                if (!undo || undo.result !== text) return;
+                this.clipboardTransformUndo = null;
+                this.setClipboardDraft(input, undo.text, undo.start, undo.end);
+                return;
+            }
+            const partial = end > start;
+            const source = partial ? text.slice(start, end) : text;
+            let result;
+            if (action === 'extract') {
+                const types = [...document.querySelectorAll('[data-clip-filter]')]
+                    .filter(button => button.getAttribute('aria-pressed') === 'true')
+                    .map(button => button.dataset.clipFilter);
+                if (!types.length) return this.showToast(t('请选择提取类型'));
+                // Keep combining marks with a matching letter, never on their own.
+                result = source.replace(/([\p{L}\p{Nd}])(\p{M}*)|[^]/gu, (match, base) => {
+                    if (!base) return '';
+                    const type = /\p{Nd}/u.test(base) ? 'digits' : /\p{Script=Latin}/u.test(base) ? 'latin' : 'other';
+                    return types.includes(type) ? match : '';
+                });
+                if (!result) return this.showToast(t('没有匹配内容'));
+            } else if (action === 'spaces') {
+                result = source.replace(/[^\S\r\n\u2028\u2029]/gu, '');
+            } else {
+                result = source.split(/[\p{P}\p{S}\s]+/u).filter(Boolean).join('\n');
+                if (!result) return this.showToast(t('没有匹配内容'));
+            }
+            if (result === source) return;
+            const next = partial ? text.slice(0, start) + result + text.slice(end) : result;
+            this.clipboardTransformUndo = { text, start, end, result: next };
+            this.setClipboardDraft(input, next, partial ? start : result.length, (partial ? start : 0) + result.length);
+        }
+
+        setClipboardDraft(input, text, start, end) {
+            input.value = text;
+            input.__imeDeleteSnapshot = null;
+            input.focus();
+            input.setSelectionRange(start, end);
+            this.reportPanelSelection();
+        }
+
         onClipboardEdited(payload) {
             const pending = this.clipboardEditPending;
             if (!pending || !payload || payload.requestId !== pending.requestId) return;
             this.clipboardEditPending = null;
             document.getElementById('phraseCardSave').disabled = false;
+            document.getElementById('clipboardSaveCopy').disabled = false;
             if (this.editorMode !== 'clipboard' || !this.panelEditItem || this.panelEditItem.id !== pending.id) return;
             if (payload.success) {
-                this.panelEditItem = { ...this.panelEditItem, text: pending.text };
-                this.showToast(t('已保存'));
+                if (!pending.copy) this.panelEditItem = { ...this.panelEditItem, text: pending.text };
+                this.showToast(t(pending.copy ? '已另存到剪贴板历史' : '已保存'));
             } else this.showToast(t('剪贴板保存失败'));
             document.getElementById('clipboardCardInput').focus();
         }
@@ -13909,6 +13984,11 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
             this.closeItemMenu();
             this.editorMode = kind === 'favorites' ? null : kind;
             this.clipboardEditPending = null;
+            this.clipboardTransformUndo = null;
+            document.querySelectorAll('[data-clip-filter]').forEach(button => {
+                button.setAttribute('aria-pressed', 'false');
+                button.classList.remove('active');
+            });
             const card = document.getElementById('phraseCard');
             card.dataset.editor = kind;
             const input = document.getElementById(kind === 'clipboard' ? 'clipboardCardInput' : 'phraseCardInput');
@@ -14013,7 +14093,7 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
             // A flush ack belongs to a native selection session that can change
             // on blur/restart; waiting for it can strand an already complete draft.
             if (this.editorMode === 'clipboard') {
-                if (action === 'save' && this.clipboardEditPending) return;
+                if (action !== 'paste' && this.clipboardEditPending) return;
                 this.clipboardEditorAction = action;
                 this.panelSavePending = false;
                 this.finishSavePanelEditor();
@@ -14043,9 +14123,13 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
                     this.call(() => Native.pasteText(text, this.token));
                 } else {
                     const requestId = this.clipboardEditSeq = (this.clipboardEditSeq || 0) + 1;
-                    this.clipboardEditPending = { requestId, id: this.panelEditItem.id, text };
+                    const copy = this.clipboardEditorAction === 'copy';
+                    if (copy && (typeof Native.saveClipboardCopy !== 'function' || !text.trim())) return;
+                    this.clipboardEditPending = { requestId, id: this.panelEditItem.id, text, copy };
                     document.getElementById('phraseCardSave').disabled = true;
-                    this.call(() => Native.updateClipboard(this.panelEditItem.id, text, requestId, this.token));
+                    document.getElementById('clipboardSaveCopy').disabled = true;
+                    if (copy) this.call(() => Native.saveClipboardCopy(this.panelEditItem.id, text, requestId, this.token));
+                    else this.call(() => Native.updateClipboard(this.panelEditItem.id, text, requestId, this.token));
                 }
                 return;
             }

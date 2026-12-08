@@ -12808,6 +12808,36 @@ test('clipboard editor saves exact long draft without closing and pastes after r
     equal(w.native.of('updateClipboard').length,1,'paste does not silently save');
 });
 
+test('clipboard tools combine extraction, trim whitespace, split symbols, and save a copy', () => {
+    const w = touchWorld(), kb = w.context.testKeyboard;
+    const original = 'Aé，１２＋汉字 9🙂';
+    kb.openPanelEditor({id:'a1',text:original,time:1},'clipboard');
+    const input = w.$('clipboardCardInput');
+    const toggle = name => w.document.querySelector(`[data-clip-filter="${name}"]`).click();
+    input.setSelectionRange(0, 0);
+    toggle('digits'); toggle('latin');
+    w.$('clipboardExtract').click();
+    equal(input.value, 'Aé１２9', 'combined extraction preserves source order');
+    w.$('clipboardSaveCopy').click();
+    const save = w.native.of('saveClipboardCopy')[0];
+    equal(save.args[1], 'Aé１２9', 'copy gets the transformed draft');
+    equal(w.native.of('updateClipboard').length, 0, 'copy does not overwrite');
+    kb.onClipboardEdited({requestId:save.args[2],success:true});
+    equal(kb.panelEditItem.text, original, 'copy does not mutate the source item');
+    w.$('clipboardUndoEdit').click();
+    equal(input.value, original, 'undo restores the draft');
+    toggle('digits'); toggle('latin'); toggle('other');
+    input.setSelectionRange(3, original.length);
+    w.$('clipboardExtract').click();
+    equal(input.value, 'Aé，汉字', 'only the selection is extracted when there is one');
+    input.value = ' A　B\nC '; input.setSelectionRange(0, 0);
+    w.$('clipboardRemoveSpaces').click();
+    equal(input.value, 'AB\nC', 'space removal preserves newlines');
+    input.value = '甲，乙---丙🙂丁'; input.setSelectionRange(0, 0);
+    w.$('clipboardSplitSymbols').click();
+    equal(input.value, '甲\n乙\n丙\n丁', 'symbol runs split into lines');
+});
+
 test('clipboard save failure retains draft; X discards edits without pasting', () => {
     const w=touchWorld(), kb=w.context.testKeyboard;
     kb.openPanelEditor({id:'a1',text:'original',time:1},'clipboard');

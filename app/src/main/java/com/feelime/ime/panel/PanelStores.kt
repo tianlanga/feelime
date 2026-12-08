@@ -219,6 +219,18 @@ class ClipboardStore(private val context: Context) {
         saved
     }
 
+    /** Keep the source even when inserting at capacity. No system clipboard/suggestion side effects. */
+    internal fun saveCopyNow(id: String, text: String): Boolean = synchronized(prefs) {
+        if (text.isBlank()) return@synchronized false
+        val old = items()
+        if (old.none { it.id == id }) return@synchronized false
+        if (old.any { it.text == text }) return@synchronized true
+        val next = keepItem(old, PanelItem(nextId(), System.currentTimeMillis(), text), 0)
+            ?: return@synchronized false
+        if (next.none { it.id == id }) return@synchronized false
+        prefs.edit().putString(KEY, PanelCodec.serialize(next)).commit()
+    }
+
     private fun discardSuggestion(item: PanelItem) {
         if (suggestionPrefs.getString("suggestion_pending", "") == "${item.id}:${item.time}") {
             suggestionPrefs.edit().remove("suggestion_pending").apply()

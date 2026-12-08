@@ -5595,6 +5595,17 @@ class FeelimeService : InputMethodService(), AsrEngine.Listener, InkEngineListen
         }
 
         @JavascriptInterface
+        fun saveClipboardCopy(id: String, text: String, requestId: Int, token: String) = guarded(token, limited = true) {
+            if (!isPanelId(id) || requestId <= 0) return@guarded
+            onMain {
+                val success = text.length <= 16 * 1024 * 1024 && !isSensitiveEditor() && clipboardStore.saveCopyNow(id, text)
+                pushClipboard()
+                val result = JSONObject().put("requestId", requestId).put("success", success)
+                evaluate("window.Feelime && window.Feelime.onClipboardEdited && window.Feelime.onClipboardEdited($result)")
+            }
+        }
+
+        @JavascriptInterface
         fun undoClipboardDelete(token: String) = guarded(token, limited = true) {
             onMain {
                 if (!isSensitiveEditor()) {
