@@ -12817,10 +12817,18 @@ test('clipboard tools combine extraction, trim whitespace, split symbols, and sa
     input.setSelectionRange(0, 0);
     toggle('digits'); toggle('latin');
     w.$('clipboardExtract').click();
-    equal(input.value, 'Aé１２9', 'combined extraction preserves source order');
+    equal(input.value, original, 'opening picker does not edit draft');
+    const chips = w.$('clipboardExtractTokens').querySelectorAll('button');
+    equal(JSON.stringify(Array.from(chips, b => b.textContent)), JSON.stringify(['Aé','，','１２','＋','汉字','空白','9','🙂']), 'separate numbered runs, punctuation and spaces');
+    equal(chips[2].getAttribute('aria-pressed'), 'true', 'digits preset');
+    chips[6].click(); // omit trailing number
+    chips[1].click(); // retain comma
+    equal(w.$('clipboardExtractPreview').textContent, '预览：Aé，１２', 'preview follows original order');
+    w.$('clipboardExtractApply').click();
+    equal(input.value, 'Aé，１２', 'apply selected fragments only');
     w.$('clipboardSaveCopy').click();
     const save = w.native.of('saveClipboardCopy')[0];
-    equal(save.args[1], 'Aé１２9', 'copy gets the transformed draft');
+    equal(save.args[1], 'Aé，１２', 'copy gets the transformed draft');
     equal(w.native.of('updateClipboard').length, 0, 'copy does not overwrite');
     kb.onClipboardEdited({requestId:save.args[2],success:true});
     equal(kb.panelEditItem.text, original, 'copy does not mutate the source item');
@@ -12829,6 +12837,7 @@ test('clipboard tools combine extraction, trim whitespace, split symbols, and sa
     toggle('digits'); toggle('latin'); toggle('other');
     input.setSelectionRange(3, original.length);
     w.$('clipboardExtract').click();
+    w.$('clipboardExtractApply').click();
     equal(input.value, 'Aé，汉字', 'only the selection is extracted when there is one');
     input.value = ' A　B\nC '; input.setSelectionRange(0, 0);
     w.$('clipboardRemoveSpaces').click();
@@ -12836,6 +12845,28 @@ test('clipboard tools combine extraction, trim whitespace, split symbols, and sa
     input.value = '甲，乙---丙🙂丁'; input.setSelectionRange(0, 0);
     w.$('clipboardSplitSymbols').click();
     equal(input.value, '甲\n乙\n丙\n丁', 'symbol runs split into lines');
+});
+
+test('clipboard fragment picker supports manual selection, paging, and cancel', () => {
+    const w = touchWorld(), kb = w.context.testKeyboard;
+    const original = '12,'.repeat(61) + '34';
+    kb.openPanelEditor({id:'a1',text:original,time:1},'clipboard');
+    const input = w.$('clipboardCardInput');
+    input.setSelectionRange(0, 0);
+    w.$('clipboardExtract').click();
+    assert(w.$('clipboardExtractApply').disabled, 'nothing selected without a preset');
+    const chips = () => w.$('clipboardExtractTokens').querySelectorAll('button');
+    chips()[0].click(); chips()[1].click();
+    w.$('clipboardExtractNext').click();
+    equal(w.$('clipboardExtractPage').textContent, '2/3', 'pages limit rendered chips');
+    w.$('clipboardExtractNext').click();
+    chips()[2].click();
+    w.$('clipboardExtractApply').click();
+    equal(input.value, '12,34', 'selection persists across pages');
+    w.$('clipboardExtract').click();
+    chips()[0].click();
+    w.$('clipboardExtractCancel').click();
+    equal(input.value, '12,34', 'cancel leaves draft intact');
 });
 
 test('clipboard save failure retains draft; X discards edits without pasting', () => {

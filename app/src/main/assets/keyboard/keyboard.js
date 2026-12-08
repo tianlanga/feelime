@@ -457,7 +457,13 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
         "按符号分行": "Split on symbols",
         "撤销处理": "Undo transform",
         "另存": "Save copy",
-        "请选择提取类型": "Select what to extract",
+        "选择保留片段": "Choose fragments to keep",
+        "应用提取": "Apply extraction",
+        "未选择片段": "No fragments selected",
+        "预览：": "Preview: ",
+        "空白": "Whitespace",
+        "片段太多，请先选中一部分再提取": "Too many fragments. Select a smaller range first.",
+        "草稿已变化，请重新提取": "Draft changed. Start extraction again.",
         "没有匹配内容": "No matching content",
         "已另存到剪贴板历史": "Saved to clipboard history",
         "全部短语": "All",
@@ -538,7 +544,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
         });
     }
 
-    const KEYBOARD_VERSION = '3.76.18';
+    const KEYBOARD_VERSION = '3.76.19';
     const PAIR_OPEN_SYMBOLS = new Set(['(', '（', '[', '【', '{', '《', '「', '『']);
     // #39-12 收口：整屏级互斥视图注册表（单一事实源）。统计浮层、
     // 定制面板两轮同款叠层事故的根因是互关调用散装在各个 toggle 里，
@@ -2421,6 +2427,10 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
                 ['clipboardSplitSymbols', 'split'], ['clipboardUndoEdit', 'undo']]) {
                 document.getElementById(id).addEventListener('click', () => this.transformClipboardDraft(action));
             }
+            document.getElementById('clipboardExtractPrev').addEventListener('click', () => this.pageClipboardExtraction(-1));
+            document.getElementById('clipboardExtractNext').addEventListener('click', () => this.pageClipboardExtraction(1));
+            document.getElementById('clipboardExtractCancel').addEventListener('click', () => this.closeClipboardExtraction(true));
+            document.getElementById('clipboardExtractApply').addEventListener('click', () => this.applyClipboardExtraction());
             document.getElementById('phraseCardCancel').addEventListener('click', () => {
                 if (this.editorMode === 'clipboard') this.savePanelEditor('paste');
                 else this.closePanelEditor();
@@ -13289,6 +13299,7 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
             this.editorReturn = null;
             this.editorMode = null;
             this.clipboardEditPending = null;
+            this.closeClipboardExtraction();
             document.getElementById('clipboardCardInput').value = '';
             this.hwNotifyPanelHeight(); // #H 编辑条拆解后重算高度态
         }
@@ -13871,7 +13882,7 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
             cancel.setAttribute('data-i18n', clip ? '粘贴' : '取消');
             cancel.setAttribute('data-i18n-aria-label', clip ? '粘贴' : '取消');
             save.disabled = !!this.clipboardEditPending;
-            document.getElementById('clipboardEditTools').hidden = !clip;
+            document.getElementById('clipboardEditTools').hidden = !clip || !!this.clipboardExtraction;
             const copy = document.getElementById('clipboardSaveCopy');
             copy.hidden = !clip || typeof Native.saveClipboardCopy !== 'function';
             copy.disabled = !!this.clipboardEditPending;
@@ -13930,19 +13941,8 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
             const partial = end > start;
             const source = partial ? text.slice(start, end) : text;
             let result;
-            if (action === 'extract') {
-                const types = [...document.querySelectorAll('[data-clip-filter]')]
-                    .filter(button => button.getAttribute('aria-pressed') === 'true')
-                    .map(button => button.dataset.clipFilter);
-                if (!types.length) return this.showToast(t('请选择提取类型'));
-                // Keep combining marks with a matching letter, never on their own.
-                result = source.replace(/([\p{L}\p{Nd}])(\p{M}*)|[^]/gu, (match, base) => {
-                    if (!base) return '';
-                    const type = /\p{Nd}/u.test(base) ? 'digits' : /\p{Script=Latin}/u.test(base) ? 'latin' : 'other';
-                    return types.includes(type) ? match : '';
-                });
-                if (!result) return this.showToast(t('没有匹配内容'));
-            } else if (action === 'spaces') {
+            if (action === 'extract') return this.openClipboardExtraction(text, start, end, source);
+            if (action === 'spaces') {
                 result = source.replace(/[^\S\r\n\u2028\u2029]/gu, '');
             } else {
                 result = source.split(/[\p{P}\p{S}\s]+/u).filter(Boolean).join('\n');
@@ -13950,6 +13950,128 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
             }
             if (result === source) return;
             const next = partial ? text.slice(0, start) + result + text.slice(end) : result;
+            this.clipboardTransformUndo = { text, start, end, result: next };
+            this.setClipboardDraft(input, next, partial ? start : result.length, (partial ? start : 0) + result.length);
+        }
+
+        openClipboardExtraction(text, start, end, source) {
+            const preset = new Set([...document.querySelectorAll('[data-clip-filter]')]
+                .filter(button => button.getAttribute('aria-pressed') === 'true')
+                .map(button => button.dataset.clipFilter));
+            // Keep contiguous runs of the same kind. Keep separators as their
+            // own tokens so, for example, "12,34" is never pre-merged to "1234".
+            const units = /\s+|[^\s]\p{M}*/gu;
+            const tokens = [];
+            let lastType = '';
+            let match;
+            while ((match = units.exec(source))) {
+                const value = match[0];
+                const type = /^\s/u.test(value) ? 'space' : /^\p{Nd}/u.test(value) ? 'digits' :
+                    /^\p{L}/u.test(value) ? (/^\p{Script=Latin}/u.test(value) ? 'latin' : 'other') : 'symbol';
+                if (type === lastType && type !== 'symbol') tokens[tokens.length - 1].end = units.lastIndex;
+                else {
+                    if (tokens.length >= 20000) return this.showToast(t('片段太多，请先选中一部分再提取'));
+                    tokens.push({ start: match.index, end: units.lastIndex, selected: preset.has(type), type });
+                }
+                lastType = type;
+            }
+            if (!tokens.length) return this.showToast(t('没有匹配内容'));
+            this.clipboardExtraction = { text, start, end, source, tokens, page: 0 };
+            document.getElementById('phraseCard').classList.add('clipboard-extracting');
+            document.getElementById('clipboardExtractPicker').hidden = false;
+            document.getElementById('clipboardEditTools').hidden = true;
+            document.getElementById('phraseCardActions').hidden = true;
+            this.renderClipboardExtraction();
+            this.placePhraseCard();
+        }
+
+        renderClipboardExtraction() {
+            const state = this.clipboardExtraction;
+            if (!state) return;
+            const list = document.getElementById('clipboardExtractTokens');
+            list.replaceChildren();
+            const from = state.page * 60;
+            state.tokens.slice(from, from + 60).forEach(token => {
+                const button = document.createElement('button');
+                button.type = 'button';
+                button.className = 'kaomoji-chip';
+                button.textContent = token.type === 'space' ? t('空白') : state.source.slice(token.start, Math.min(token.end, token.start + 100)) + (token.end - token.start > 100 ? '…' : '');
+                const mark = () => {
+                    button.classList.toggle('active', token.selected);
+                    button.setAttribute('aria-pressed', String(token.selected));
+                };
+                mark();
+                button.addEventListener('click', () => {
+                    token.selected = !token.selected;
+                    mark();
+                    this.previewClipboardExtraction();
+                });
+                list.append(button);
+            });
+            list.scrollTop = 0;
+            const pages = Math.ceil(state.tokens.length / 60);
+            document.getElementById('clipboardExtractPrev').hidden = pages === 1;
+            document.getElementById('clipboardExtractNext').hidden = pages === 1;
+            document.getElementById('clipboardExtractPrev').disabled = state.page === 0;
+            document.getElementById('clipboardExtractNext').disabled = state.page + 1 >= pages;
+            document.getElementById('clipboardExtractPage').textContent = pages === 1 ? '' : `${state.page + 1}/${pages}`;
+            this.previewClipboardExtraction();
+        }
+
+        previewClipboardExtraction() {
+            const { tokens, source } = this.clipboardExtraction;
+            let preview = '';
+            let total = 0;
+            for (const token of tokens) {
+                if (!token.selected) continue;
+                total += token.end - token.start;
+                if (preview.length < 120) preview += source.slice(token.start, Math.min(token.end, token.start + 120 - preview.length));
+            }
+            document.getElementById('clipboardExtractApply').disabled = !total;
+            document.getElementById('clipboardExtractPreview').textContent = total ?
+                t('预览：') + preview.replace(/\r\n|[\r\n]/g, '↵') + (total > preview.length ? '…' : '') : t('未选择片段');
+        }
+
+        pageClipboardExtraction(delta) {
+            const state = this.clipboardExtraction;
+            if (!state) return;
+            const page = state.page + delta;
+            if (page < 0 || page * 60 >= state.tokens.length) return;
+            state.page = page;
+            this.renderClipboardExtraction();
+        }
+
+        closeClipboardExtraction(refocus = false) {
+            if (!this.clipboardExtraction) return;
+            this.clipboardExtraction = null;
+            document.getElementById('phraseCard').classList.remove('clipboard-extracting');
+            document.getElementById('clipboardExtractPicker').hidden = true;
+            document.getElementById('clipboardExtractTokens').replaceChildren();
+            document.getElementById('clipboardExtractPreview').textContent = '';
+            document.getElementById('phraseCardActions').hidden = false;
+            document.getElementById('clipboardEditTools').hidden = this.editorMode !== 'clipboard';
+            if (refocus) {
+                this.placePhraseCard();
+                document.getElementById('clipboardCardInput').focus();
+            }
+        }
+
+        applyClipboardExtraction() {
+            const state = this.clipboardExtraction;
+            if (!state || this.editorMode !== 'clipboard') return;
+            const input = document.getElementById('clipboardCardInput');
+            if (input.value !== state.text) {
+                this.closeClipboardExtraction(true);
+                return this.showToast(t('草稿已变化，请重新提取'));
+            }
+            const { tokens, source, text, start, end } = state;
+            const selected = tokens.filter(token => token.selected);
+            if (!selected.length) return;
+            const result = selected.map(token => source.slice(token.start, token.end)).join('');
+            const partial = end > start;
+            const next = partial ? text.slice(0, start) + result + text.slice(end) : result;
+            this.closeClipboardExtraction(true);
+            if (next === text) return;
             this.clipboardTransformUndo = { text, start, end, result: next };
             this.setClipboardDraft(input, next, partial ? start : result.length, (partial ? start : 0) + result.length);
         }
@@ -13985,6 +14107,7 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
             this.editorMode = kind === 'favorites' ? null : kind;
             this.clipboardEditPending = null;
             this.clipboardTransformUndo = null;
+            this.closeClipboardExtraction();
             document.querySelectorAll('[data-clip-filter]').forEach(button => {
                 button.setAttribute('aria-pressed', 'false');
                 button.classList.remove('active');
@@ -14049,6 +14172,7 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
         closePanelEditor() {
             const returnTab = this.editorMode === 'clipboard' ? 'clipboard' : 'favorites';
             this.clipboardEditPending = null;
+            this.closeClipboardExtraction();
             document.getElementById('clipboardCardInput').value = '';
             const editor = document.getElementById('panelEditor');
             const input = document.getElementById('panelEditorInput');
@@ -14088,6 +14212,7 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
         }
 
         savePanelEditor(action = 'save') {
+            if (this.clipboardExtraction) return;
             // Clipboard actions use the text the user can see, including an
             // unfinished spelling mirrored by onPanelComposing (design §3.4a).
             // A flush ack belongs to a native selection session that can change

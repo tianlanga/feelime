@@ -3598,3 +3598,13 @@ body.landscape .calc-key { font-size: 22px; }
 @media (max-height: 420px) {
     body.landscape #phraseCard[data-editor="clipboard"] #clipboardCardInput { height: 48px; min-height: 40px; }
 }
+
+#phraseCardActions[hidden], #clipboardExtractPicker[hidden] { display: none; }
+#clipboardExtractTokens { display: flex; flex-wrap: wrap; gap: 4px; overflow-y: auto; max-height: 86px; margin: 4px 0; }
+#clipboardExtractTokens button { min-height: 28px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#clipboardExtractPreview { overflow: hidden; text-overflow: ellipsis; white-space: pre; font-size: 12px; margin-bottom: 4px; }
+#clipboardExtractPage { flex: 0 0 auto; align-self: center; font-size: 12px; }
+#phraseCard.clipboard-extracting #clipboardCardInput { height: 44px; min-height: 36px; }
+@media (max-height: 420px) {
+    #clipboardExtractTokens { max-height: 52px; }
+}

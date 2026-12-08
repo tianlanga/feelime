@@ -145,7 +145,18 @@
                     <button type="button" class="kaomoji-chip" id="clipboardUndoEdit" data-i18n="撤销处理">撤销处理</button>
                 </div>
             </div>
-            <div class="pc-actions">
+            <section id="clipboardExtractPicker" hidden aria-label="选择保留片段" data-i18n-aria-label="选择保留片段">
+                <div id="clipboardExtractTokens" role="group" aria-label="选择保留片段" data-i18n-aria-label="选择保留片段"></div>
+                <div id="clipboardExtractPreview" aria-live="polite"></div>
+                <div class="clipboard-tool-line">
+                    <button type="button" class="kaomoji-chip" id="clipboardExtractPrev" data-i18n="上一页">上一页</button>
+                    <span id="clipboardExtractPage"></span>
+                    <button type="button" class="kaomoji-chip" id="clipboardExtractNext" data-i18n="下一页">下一页</button>
+                    <button type="button" class="kaomoji-chip" id="clipboardExtractCancel" data-i18n="取消">取消</button>
+                    <button type="button" class="kaomoji-chip active" id="clipboardExtractApply" data-i18n="应用提取">应用提取</button>
+                </div>
+            </section>
+            <div class="pc-actions" id="phraseCardActions">
                 <button id="clipboardSaveCopy" class="pc-btn pc-ghost" type="button" hidden data-i18n="另存">另存</button>
                 <button id="phraseCardCancel" class="pc-btn pc-ghost" aria-label="取消" data-i18n-aria-label="取消" data-i18n="取消">取消</button>
                 <button id="phraseCardSave" class="pc-btn pc-main" aria-label="保存" data-i18n-aria-label="保存" data-i18n="保存">保存</button>

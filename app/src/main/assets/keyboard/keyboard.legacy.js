@@ -799,7 +799,13 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
     "\u6309\u7B26\u53F7\u5206\u884C": "Split on symbols",
     "\u64A4\u9500\u5904\u7406": "Undo transform",
     "\u53E6\u5B58": "Save copy",
-    "\u8BF7\u9009\u62E9\u63D0\u53D6\u7C7B\u578B": "Select what to extract",
+    "\u9009\u62E9\u4FDD\u7559\u7247\u6BB5": "Choose fragments to keep",
+    "\u5E94\u7528\u63D0\u53D6": "Apply extraction",
+    "\u672A\u9009\u62E9\u7247\u6BB5": "No fragments selected",
+    "\u9884\u89C8\uFF1A": "Preview: ",
+    "\u7A7A\u767D": "Whitespace",
+    "\u7247\u6BB5\u592A\u591A\uFF0C\u8BF7\u5148\u9009\u4E2D\u4E00\u90E8\u5206\u518D\u63D0\u53D6": "Too many fragments. Select a smaller range first.",
+    "\u8349\u7A3F\u5DF2\u53D8\u5316\uFF0C\u8BF7\u91CD\u65B0\u63D0\u53D6": "Draft changed. Start extraction again.",
     "\u6CA1\u6709\u5339\u914D\u5185\u5BB9": "No matching content",
     "\u5DF2\u53E6\u5B58\u5230\u526A\u8D34\u677F\u5386\u53F2": "Saved to clipboard history",
     "\u5168\u90E8\u77ED\u8BED": "All",
@@ -880,7 +886,7 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
     });
   }
   __name(translateStaticUi, "translateStaticUi");
-  const KEYBOARD_VERSION = "3.76.18";
+  const KEYBOARD_VERSION = "3.76.19";
   const PAIR_OPEN_SYMBOLS = /* @__PURE__ */ new Set(["(", "\uFF08", "[", "\u3010", "{", "\u300A", "\u300C", "\u300E"]);
   const EXCLUSIVE_VIEWS = {
     settings: { el: "settingsPanel", openClass: "open", close: "closeSettingsPanel", returnField: "settingsReturnLayer" },
@@ -2699,6 +2705,10 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
       ]) {
         document.getElementById(id).addEventListener("click", () => this.transformClipboardDraft(action));
       }
+      document.getElementById("clipboardExtractPrev").addEventListener("click", () => this.pageClipboardExtraction(-1));
+      document.getElementById("clipboardExtractNext").addEventListener("click", () => this.pageClipboardExtraction(1));
+      document.getElementById("clipboardExtractCancel").addEventListener("click", () => this.closeClipboardExtraction(true));
+      document.getElementById("clipboardExtractApply").addEventListener("click", () => this.applyClipboardExtraction());
       document.getElementById("phraseCardCancel").addEventListener("click", () => {
         if (this.editorMode === "clipboard") this.savePanelEditor("paste");
         else this.closePanelEditor();
@@ -11672,6 +11682,7 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
       this.editorReturn = null;
       this.editorMode = null;
       this.clipboardEditPending = null;
+      this.closeClipboardExtraction();
       document.getElementById("clipboardCardInput").value = "";
       this.hwNotifyPanelHeight();
     }
@@ -12167,7 +12178,7 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
       cancel.setAttribute("data-i18n", clip ? "\u7C98\u8D34" : "\u53D6\u6D88");
       cancel.setAttribute("data-i18n-aria-label", clip ? "\u7C98\u8D34" : "\u53D6\u6D88");
       save.disabled = !!this.clipboardEditPending;
-      document.getElementById("clipboardEditTools").hidden = !clip;
+      document.getElementById("clipboardEditTools").hidden = !clip || !!this.clipboardExtraction;
       const copy = document.getElementById("clipboardSaveCopy");
       copy.hidden = !clip || typeof Native.saveClipboardCopy !== "function";
       copy.disabled = !!this.clipboardEditPending;
@@ -12223,16 +12234,8 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
       const partial = end > start;
       const source = partial ? text.slice(start, end) : text;
       let result;
-      if (action === "extract") {
-        const types = [...document.querySelectorAll("[data-clip-filter]")].filter((button) => button.getAttribute("aria-pressed") === "true").map((button) => button.dataset.clipFilter);
-        if (!types.length) return this.showToast(t("\u8BF7\u9009\u62E9\u63D0\u53D6\u7C7B\u578B"));
-        result = source.replace(new RegExp("([\\p{L}\\p{Nd}])(\\p{M}*)|[^]", "gu"), (match, base) => {
-          if (!base) return "";
-          const type = new RegExp("\\p{Nd}", "u").test(base) ? "digits" : new RegExp("\\p{Script=Latin}", "u").test(base) ? "latin" : "other";
-          return types.includes(type) ? match : "";
-        });
-        if (!result) return this.showToast(t("\u6CA1\u6709\u5339\u914D\u5185\u5BB9"));
-      } else if (action === "spaces") {
+      if (action === "extract") return this.openClipboardExtraction(text, start, end, source);
+      if (action === "spaces") {
         result = source.replace(/[^\S\r\n\u2028\u2029]/gu, "");
       } else {
         result = source.split(/[\p{P}\p{S}\s]+/u).filter(Boolean).join("\n");
@@ -12240,6 +12243,116 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
       }
       if (result === source) return;
       const next = partial ? text.slice(0, start) + result + text.slice(end) : result;
+      this.clipboardTransformUndo = { text, start, end, result: next };
+      this.setClipboardDraft(input, next, partial ? start : result.length, (partial ? start : 0) + result.length);
+    }
+    openClipboardExtraction(text, start, end, source) {
+      const preset = new Set([...document.querySelectorAll("[data-clip-filter]")].filter((button) => button.getAttribute("aria-pressed") === "true").map((button) => button.dataset.clipFilter));
+      const units = new RegExp("\\s+|[^\\s]\\p{M}*", "gu");
+      const tokens = [];
+      let lastType = "";
+      let match;
+      while (match = units.exec(source)) {
+        const value = match[0];
+        const type = /^\s/u.test(value) ? "space" : new RegExp("^\\p{Nd}", "u").test(value) ? "digits" : new RegExp("^\\p{L}", "u").test(value) ? new RegExp("^\\p{Script=Latin}", "u").test(value) ? "latin" : "other" : "symbol";
+        if (type === lastType && type !== "symbol") tokens[tokens.length - 1].end = units.lastIndex;
+        else {
+          if (tokens.length >= 2e4) return this.showToast(t("\u7247\u6BB5\u592A\u591A\uFF0C\u8BF7\u5148\u9009\u4E2D\u4E00\u90E8\u5206\u518D\u63D0\u53D6"));
+          tokens.push({ start: match.index, end: units.lastIndex, selected: preset.has(type), type });
+        }
+        lastType = type;
+      }
+      if (!tokens.length) return this.showToast(t("\u6CA1\u6709\u5339\u914D\u5185\u5BB9"));
+      this.clipboardExtraction = { text, start, end, source, tokens, page: 0 };
+      document.getElementById("phraseCard").classList.add("clipboard-extracting");
+      document.getElementById("clipboardExtractPicker").hidden = false;
+      document.getElementById("clipboardEditTools").hidden = true;
+      document.getElementById("phraseCardActions").hidden = true;
+      this.renderClipboardExtraction();
+      this.placePhraseCard();
+    }
+    renderClipboardExtraction() {
+      const state = this.clipboardExtraction;
+      if (!state) return;
+      const list = document.getElementById("clipboardExtractTokens");
+      list.replaceChildren();
+      const from = state.page * 60;
+      state.tokens.slice(from, from + 60).forEach((token) => {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "kaomoji-chip";
+        button.textContent = token.type === "space" ? t("\u7A7A\u767D") : state.source.slice(token.start, Math.min(token.end, token.start + 100)) + (token.end - token.start > 100 ? "\u2026" : "");
+        const mark = /* @__PURE__ */ __name(() => {
+          button.classList.toggle("active", token.selected);
+          button.setAttribute("aria-pressed", String(token.selected));
+        }, "mark");
+        mark();
+        button.addEventListener("click", () => {
+          token.selected = !token.selected;
+          mark();
+          this.previewClipboardExtraction();
+        });
+        list.append(button);
+      });
+      list.scrollTop = 0;
+      const pages = Math.ceil(state.tokens.length / 60);
+      document.getElementById("clipboardExtractPrev").hidden = pages === 1;
+      document.getElementById("clipboardExtractNext").hidden = pages === 1;
+      document.getElementById("clipboardExtractPrev").disabled = state.page === 0;
+      document.getElementById("clipboardExtractNext").disabled = state.page + 1 >= pages;
+      document.getElementById("clipboardExtractPage").textContent = pages === 1 ? "" : `${state.page + 1}/${pages}`;
+      this.previewClipboardExtraction();
+    }
+    previewClipboardExtraction() {
+      const { tokens, source } = this.clipboardExtraction;
+      let preview = "";
+      let total = 0;
+      for (const token of tokens) {
+        if (!token.selected) continue;
+        total += token.end - token.start;
+        if (preview.length < 120) preview += source.slice(token.start, Math.min(token.end, token.start + 120 - preview.length));
+      }
+      document.getElementById("clipboardExtractApply").disabled = !total;
+      document.getElementById("clipboardExtractPreview").textContent = total ? t("\u9884\u89C8\uFF1A") + preview.replace(/\r\n|[\r\n]/g, "\u21B5") + (total > preview.length ? "\u2026" : "") : t("\u672A\u9009\u62E9\u7247\u6BB5");
+    }
+    pageClipboardExtraction(delta) {
+      const state = this.clipboardExtraction;
+      if (!state) return;
+      const page = state.page + delta;
+      if (page < 0 || page * 60 >= state.tokens.length) return;
+      state.page = page;
+      this.renderClipboardExtraction();
+    }
+    closeClipboardExtraction(refocus = false) {
+      if (!this.clipboardExtraction) return;
+      this.clipboardExtraction = null;
+      document.getElementById("phraseCard").classList.remove("clipboard-extracting");
+      document.getElementById("clipboardExtractPicker").hidden = true;
+      document.getElementById("clipboardExtractTokens").replaceChildren();
+      document.getElementById("clipboardExtractPreview").textContent = "";
+      document.getElementById("phraseCardActions").hidden = false;
+      document.getElementById("clipboardEditTools").hidden = this.editorMode !== "clipboard";
+      if (refocus) {
+        this.placePhraseCard();
+        document.getElementById("clipboardCardInput").focus();
+      }
+    }
+    applyClipboardExtraction() {
+      const state = this.clipboardExtraction;
+      if (!state || this.editorMode !== "clipboard") return;
+      const input = document.getElementById("clipboardCardInput");
+      if (input.value !== state.text) {
+        this.closeClipboardExtraction(true);
+        return this.showToast(t("\u8349\u7A3F\u5DF2\u53D8\u5316\uFF0C\u8BF7\u91CD\u65B0\u63D0\u53D6"));
+      }
+      const { tokens, source, text, start, end } = state;
+      const selected = tokens.filter((token) => token.selected);
+      if (!selected.length) return;
+      const result = selected.map((token) => source.slice(token.start, token.end)).join("");
+      const partial = end > start;
+      const next = partial ? text.slice(0, start) + result + text.slice(end) : result;
+      this.closeClipboardExtraction(true);
+      if (next === text) return;
       this.clipboardTransformUndo = { text, start, end, result: next };
       this.setClipboardDraft(input, next, partial ? start : result.length, (partial ? start : 0) + result.length);
     }
@@ -12272,6 +12385,7 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
       this.editorMode = kind === "favorites" ? null : kind;
       this.clipboardEditPending = null;
       this.clipboardTransformUndo = null;
+      this.closeClipboardExtraction();
       document.querySelectorAll("[data-clip-filter]").forEach((button) => {
         button.setAttribute("aria-pressed", "false");
         button.classList.remove("active");
@@ -12318,6 +12432,7 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
     closePanelEditor() {
       const returnTab = this.editorMode === "clipboard" ? "clipboard" : "favorites";
       this.clipboardEditPending = null;
+      this.closeClipboardExtraction();
       document.getElementById("clipboardCardInput").value = "";
       const editor = document.getElementById("panelEditor");
       const input = document.getElementById("panelEditorInput");
@@ -12350,6 +12465,7 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
       document.getElementById("panelList").scrollTop = scrollTop;
     }
     savePanelEditor(action = "save") {
+      if (this.clipboardExtraction) return;
       if (this.editorMode === "clipboard") {
         if (action !== "paste" && this.clipboardEditPending) return;
         this.clipboardEditorAction = action;
