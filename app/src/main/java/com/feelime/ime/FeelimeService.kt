@@ -1,6 +1,8 @@
 package com.feelime.ime
 
 import android.Manifest
+import android.content.ClipDescription
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.media.AudioManager
@@ -5528,6 +5530,55 @@ class FeelimeService : InputMethodService(), AsrEngine.Listener, InkEngineListen
         @JavascriptInterface
         fun getClipboard(token: String) = guarded(token, limited = false) {
             onMain { pushClipboard() }
+        }
+
+        /** Explicitly import the current system clipboard into Feelime history.
+         * This is separate from passive capture so users can recover content
+         * copied while the IME was hidden. */
+        @JavascriptInterface
+        fun readSystemClipboard(token: String) = guarded(token, limited = true) {
+            onMain {
+                if (isSensitiveEditor()) return@onMain
+                val manager = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                val clip = manager?.primaryClip
+                val emptyMessage = com.feelime.ime.t(applicationContext, "系统剪贴板为空", "System clipboard is empty")
+                if (clip == null || clip.itemCount == 0 ||
+                    clip.description.extras?.getBoolean(ClipDescription.EXTRA_IS_SENSITIVE, false) == true) {
+                    evaluate("window.Feelime && window.Feelime.showToast && window.Feelime.showToast(${JSONObject.quote(emptyMessage)})")
+                    return@onMain
+                }
+                val text = clip.getItemAt(0).coerceToText(applicationContext)?.toString().orEmpty()
+                if (text.isEmpty()) {
+                    evaluate("window.Feelime && window.Feelime.showToast && window.Feelime.showToast(${JSONObject.quote(emptyMessage)})")
+                    return@onMain
+                }
+                if (clipboardStore.record(text)) {
+                    pushClipboard()
+                    val importedMessage = com.feelime.ime.t(applicationContext, "已读取系统剪贴板", "System clipboard imported")
+                    evaluate("window.Feelime && window.Feelime.showToast && window.Feelime.showToast(${JSONObject.quote(importedMessage)})")
+                }
+            }
+        }
+
+        /** Copy one history item back to the system clipboard as sensitive. */
+        @JavascriptInterface
+        fun copyClipboardPrivate(id: String, token: String) = guarded(token, limited = true) {
+            if (!isPanelId(id)) {
+                rejectedCalls += 1
+                return@guarded
+            }
+            onMain {
+                val text = clipboardStore.itemById(id)?.text ?: return@onMain
+                runCatching {
+                    val clip = android.content.ClipData.newPlainText("feelime", text)
+                    if (Build.VERSION.SDK_INT >= 33) {
+                        clip.description.extras = android.os.PersistableBundle().apply {
+                            putBoolean(android.content.ClipDescription.EXTRA_IS_SENSITIVE, true)
+                        }
+                    }
+                    (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(clip)
+                }
+            }
         }
 
         @JavascriptInterface

@@ -411,6 +411,12 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
         "暂无候选": "No candidates",
         "正在加载候选…": "Loading candidates…",
         "剪贴板已开启，复制的内容将在这里显示": "Copied text will appear here.",
+        "读取系统剪贴板": "Read system clipboard",
+        "读取系统": "Read system",
+        "复制到私密剪贴板": "Copy to private clipboard",
+        "私密": "Private",
+        "系统剪贴板为空": "System clipboard is empty",
+        "已读取系统剪贴板": "System clipboard imported",
         "暂无常用语，点右上角「＋添加」": "No saved phrases. Tap Add to create one.",
         "…（内容过长）": "… (text truncated)",
         "组合过长，已清空": "Composition too long; cleared",
@@ -2339,6 +2345,10 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
             const favBtn = document.getElementById('favoritesButton');
             if (favBtn) favBtn.addEventListener('click', () => this.openPanel('favorites'));
             document.getElementById('panelClose').addEventListener('click', () => this.closePanel());
+            document.getElementById('panelReadSystem').addEventListener('click', () => {
+                if (this.panelTab !== 'clipboard') return;
+                this.call(() => Native.readSystemClipboard(this.token));
+            });
             document.getElementById('panelClear').addEventListener('click', () => {
                 if (this.panelTab !== 'clipboard') return;
                 // 清空是破坏性操作（#39 补充建议）：首击进入确认态（红字
@@ -10973,9 +10983,9 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
             cell('right', '→', { arrow: true, aria: '光标右移' });
             cell('down', '↓', { arrow: true, aria: '光标下移' });
             cell('home', '|←', { aria: '光标到行首' });
-            cell('all', t("全选"), { word: true, aria: '全选' });
-            cell('end', '→|', { aria: '光标到行尾' });
             cell('del', t("删除"), { word: true, aria: '删除' });
+            cell('end', '→|', { aria: '光标到行尾' });
+            cell('all', t("全选"), { word: true, aria: '全选' });
             cell('copy', t("复制"), { word: true, aria: '复制' });
             cell('cut', t("剪切"), { word: true, aria: '剪切' });
             cell('paste', t("粘贴"), { word: true, aria: '粘贴' });
@@ -13320,6 +13330,7 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
             document.querySelectorAll('[data-panel-tab]').forEach(button => {
                 button.classList.toggle('active', button.dataset.panelTab === this.panelTab);
             });
+            document.getElementById('panelReadSystem').hidden = this.panelTab !== 'clipboard';
             document.getElementById('panelClear').hidden = this.panelTab !== 'clipboard';
             document.getElementById('panelManage').hidden = this.panelTab !== 'favorites';
             this.renderPanel();
@@ -13472,6 +13483,14 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
                     edit.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 5 4 4M4 20l4-1 12-12a2.8 2.8 0 0 0-4-4L4 15z"/></svg>';
                     edit.hidden = typeof Native.updateClipboard !== 'function';
                     edit.addEventListener('click', event => { event.stopPropagation(); this.openPanelEditor(item, 'clipboard'); });
+                    const privateCopy = document.createElement('button'); privateCopy.type = 'button';
+                    privateCopy.className = 'panel-edit';
+                    privateCopy.textContent = '私密';
+                    privateCopy.setAttribute('aria-label', t('复制到私密剪贴板'));
+                    privateCopy.addEventListener('click', event => {
+                        event.stopPropagation();
+                        this.call(() => Native.copyClipboardPrivate(item.id, this.token));
+                    });
                     const remove = document.createElement('button'); remove.type = 'button';
                     remove.className = 'panel-remove';
                     remove.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M4 4l16 16M20 4L4 20"/></svg>';
@@ -13481,7 +13500,7 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
                         this.call(() => Native.removeClipboard(item.id, this.token));
                     });
                     this.bindPressFeedback(edit); this.bindPressFeedback(remove);
-                    row.append(preview, edit, remove);
+                    row.append(preview, edit, privateCopy, remove);
                     // Native clicks only: bindTouch's preventDefault would kill
                     // panel scrolling AND bubble a second row click on remove taps
                     // .
@@ -15362,6 +15381,7 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
         requestState: () => {},
         commitText: text => console.log('commitText', text),
         getClipboard: () => {},
+        readSystemClipboard: () => {},
         removeClipboard: id => console.log('removeClipboard', id),
         clearClipboard: () => {},
         getFavorites: () => {},
