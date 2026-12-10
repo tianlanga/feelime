@@ -3503,6 +3503,31 @@ class FeelimeService : InputMethodService(), AsrEngine.Listener, InkEngineListen
         privateClipStatus?.setText(message)
     }
 
+    private fun replacePrivateClip(chars: CharArray): Boolean {
+        if (chars.isEmpty() || chars.size > PrivateClipboard.MAX_LENGTH || chars.any { it == '\u0000' }) return false
+        privateClip.replace(chars)
+        main.removeCallbacks(expirePrivateClip)
+        main.postDelayed(expirePrivateClip, PrivateClipboard.LIFETIME_MS)
+        refreshPrivateClipPanel()
+        return true
+    }
+
+    private fun importSystemClipboardToPrivate() {
+        if (privateClipPanel == null || !isInputViewShown || panelInputActive || panelInputRequested) return
+        setPrivateClipStatus(R.string.private_clip_reading_system)
+        val text = runCatching {
+            val manager = getSystemService(android.content.ClipboardManager::class.java)
+            val clip = manager?.primaryClip ?: return@runCatching null
+            if (clip.itemCount < 1) return@runCatching null
+            clip.getItemAt(0).coerceToText(this)?.toString()
+        }.getOrNull()
+        if (text.isNullOrEmpty()) return setPrivateClipStatus(R.string.private_clip_system_empty)
+        val chars = text.toCharArray()
+        try {
+            setPrivateClipStatus(if (replacePrivateClip(chars)) R.string.private_clip_saved_hint else R.string.private_clip_system_unavailable)
+        } finally { chars.fill('\u0000') }
+    }
+
     private fun openPrivateClipboard() {
         if (!isInputViewShown || panelInputActive || panelInputRequested || privateClipPanel != null) return
         val host = inputViewHost ?: return
@@ -3569,6 +3594,7 @@ class FeelimeService : InputMethodService(), AsrEngine.Listener, InkEngineListen
         val copyActions = LinearLayout(this).apply { isBaselineAligned = false }
         action(R.string.private_clip_select_all, copyActions) { selectAllForPrivateClip(generation) }
         action(R.string.private_clip_copy, copyActions) { capturePrivateClip(generation) }
+        action(R.string.private_clip_from_system, copyActions) { importSystemClipboardToPrivate() }
         panel.addView(copyActions, LinearLayout.LayoutParams(-1, -2))
         privateClipPaste = action(R.string.private_clip_paste) {
             currentInputConnection?.let { pastePrivateClip(it, generation) }
@@ -3634,10 +3660,7 @@ class FeelimeService : InputMethodService(), AsrEngine.Listener, InkEngineListen
                         setPrivateClipStatus(R.string.private_clip_editor_changed)
                     } else {
                         if (chars != null && chars.none { it == '\u0000' }) {
-                            privateClip.replace(chars)
-                            main.removeCallbacks(expirePrivateClip)
-                            main.postDelayed(expirePrivateClip, PrivateClipboard.LIFETIME_MS)
-                            refreshPrivateClipPanel()
+                            replacePrivateClip(chars)
                             setPrivateClipStatus(R.string.private_clip_saved_hint)
                         } else setPrivateClipStatus(if (hasSelection) R.string.private_clip_unavailable else R.string.private_clip_no_selection)
                     }
@@ -5904,8 +5927,22 @@ class FeelimeService : InputMethodService(), AsrEngine.Listener, InkEngineListen
             }
         }
 
-        // Bridge may open the native panel, but it can neither read nor request
-        // capture/reveal/paste of the value. Those require native button taps.
+        /** Copy one persisted history item directly into the transient memory slot. */
+        @JavascriptInterface
+        fun copyClipboardItemToPrivate(id: String, token: String) = guarded(token, limited = true) {
+            if (!isPanelId(id)) { rejectedCalls += 1; return@guarded }
+            onMain {
+                val text = clipboardStore.itemById(id)?.text ?: return@onMain
+                val chars = text.toCharArray()
+                try {
+                    val ok = replacePrivateClip(chars)
+                    val message = if (ok) com.feelime.ime.t(applicationContext, "已复制到私密剪贴板", "Copied to private clipboard") else com.feelime.ime.t(applicationContext, "内容为空或超过 1024 字符", "Content is empty or exceeds 1024 characters")
+                    evaluate("window.Feelime && window.Feelime.showToast && window.Feelime.showToast(${JSONObject.quote(message)})")
+                } finally { chars.fill('\u0000') }
+            }
+        }
+
+        // Clear text remains outside WebView; reveal and paste require native controls.
         @JavascriptInterface
         fun openPrivateClipboard(token: String) = guarded(token, limited = true) {
             this@FeelimeService.openPrivateClipboard()

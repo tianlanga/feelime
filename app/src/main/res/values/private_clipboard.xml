@@ -4,6 +4,10 @@
     <string name="private_clip_masked">私密内容已隐藏，长按短暂显示</string>
     <string name="private_clip_hint">长按显示 3 秒 · 仅在本机内存保留 5 分钟</string>
     <string name="private_clip_copy">复制选区</string>
+    <string name="private_clip_from_system">读取系统剪贴板</string>
+    <string name="private_clip_reading_system">正在读取当前系统剪贴板…</string>
+    <string name="private_clip_system_empty">系统剪贴板为空，或当前系统不允许读取。</string>
+    <string name="private_clip_system_unavailable">内容超过 1024 字符，无法保存到私密剪贴板。</string>
     <string name="private_clip_paste">主动粘贴</string>
     <string name="private_clip_clear">清除</string>
     <string name="private_clip_unavailable">无法读取选区：当前应用未提供选区，或选区超过 1024 字符。</string>

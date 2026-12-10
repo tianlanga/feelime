@@ -1021,6 +1021,12 @@ class MockNative {
     saveClipboardCopy(id, text, requestId, token) {
         this._record('saveClipboardCopy', [id, text, requestId, token]);
     }
+    copyClipboardItemToPrivate(id, token) {
+        this._record('copyClipboardItemToPrivate', [id, token]);
+    }
+    openPrivateClipboard(token) {
+        this._record('openPrivateClipboard', [token]);
+    }
     undoClipboardDelete(token) {
         this._record('undoClipboardDelete', [token]);
     }

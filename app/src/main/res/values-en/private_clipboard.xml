@@ -4,6 +4,10 @@
     <string name="private_clip_masked">Private content hidden. Long-press to reveal briefly.</string>
     <string name="private_clip_hint">Long-press to reveal for 3 seconds. Kept in memory for 5 minutes.</string>
     <string name="private_clip_copy">Copy selection</string>
+    <string name="private_clip_from_system">Read system clipboard</string>
+    <string name="private_clip_reading_system">Reading the current system clipboard…</string>
+    <string name="private_clip_system_empty">The system clipboard is empty or Android did not allow access.</string>
+    <string name="private_clip_system_unavailable">Content exceeds 1024 characters and cannot be saved privately.</string>
     <string name="private_clip_paste">Paste here</string>
     <string name="private_clip_clear">Clear</string>
     <string name="private_clip_unavailable">Could not read the selection. The app did not expose it, or it exceeds 1024 characters.</string>

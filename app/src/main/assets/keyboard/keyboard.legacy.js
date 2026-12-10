@@ -590,6 +590,8 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
     "\u7B97\u5F0F\u6709\u8BEF": "Invalid expression",
     "\u8BA1\u7B97\u7ED3\u679C\u8D85\u51FA\u8303\u56F4": "Result is out of range",
     "\u7F16\u8F91\u526A\u8D34\u677F": "Edit clipboard entry",
+    "\u79C1\u5BC6": "Private",
+    "\u590D\u5236\u5230\u79C1\u5BC6\u526A\u8D34\u677F": "Copy to private clipboard",
     "\u526A\u8D34\u677F\u5185\u5BB9": "Clipboard text",
     "\u64A4\u9500\u5220\u9664": "Undo delete",
     "\u5DF2\u4FDD\u5B58": "Saved",
@@ -894,7 +896,7 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
     });
   }
   __name(translateStaticUi, "translateStaticUi");
-  const KEYBOARD_VERSION = "3.76.21";
+  const KEYBOARD_VERSION = "3.76.22";
   const PAIR_OPEN_SYMBOLS = /* @__PURE__ */ new Set(["(", "\uFF08", "[", "\u3010", "{", "\u300A", "\u300C", "\u300E"]);
   const EXCLUSIVE_VIEWS = {
     settings: { el: "settingsPanel", openClass: "open", close: "closeSettingsPanel", returnField: "settingsReturnLayer" },
@@ -9866,10 +9868,10 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
       const sel = cell("sel", t("\u9009\u62E9"), { aria: "\u9009\u62E9" });
       cell("right", "\u2192", { arrow: true, aria: "\u5149\u6807\u53F3\u79FB" });
       cell("down", "\u2193", { arrow: true, aria: "\u5149\u6807\u4E0B\u79FB" });
-      cell("home", "|\u2190", { aria: "\u5149\u6807\u5230\u884C\u9996" });
       cell("all", t("\u5168\u9009"), { word: true, aria: "\u5168\u9009" });
-      cell("end", "\u2192|", { aria: "\u5149\u6807\u5230\u884C\u5C3E" });
+      cell("home", "|\u2190", { aria: "\u5149\u6807\u5230\u884C\u9996" });
       cell("del", t("\u5220\u9664"), { word: true, aria: "\u5220\u9664" });
+      cell("end", "\u2192|", { aria: "\u5149\u6807\u5230\u884C\u5C3E" });
       cell("copy", t("\u590D\u5236"), { word: true, aria: "\u590D\u5236" });
       cell("cut", t("\u526A\u5207"), { word: true, aria: "\u526A\u5207" });
       cell("paste", t("\u7C98\u8D34"), { word: true, aria: "\u7C98\u8D34" });
@@ -11924,6 +11926,16 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
             event.stopPropagation();
             this.openPanelEditor(item, "clipboard");
           });
+          const privateCopy = document.createElement("button");
+          privateCopy.type = "button";
+          privateCopy.className = "panel-edit panel-private-copy";
+          privateCopy.textContent = t("\u79C1\u5BC6");
+          privateCopy.hidden = phrasePicking || typeof Native.copyClipboardItemToPrivate !== "function";
+          privateCopy.setAttribute("aria-label", t("\u590D\u5236\u5230\u79C1\u5BC6\u526A\u8D34\u677F"));
+          privateCopy.addEventListener("click", (event) => {
+            event.stopPropagation();
+            this.call(() => Native.copyClipboardItemToPrivate(item.id, this.token));
+          });
           const remove = document.createElement("button");
           remove.type = "button";
           remove.className = "panel-remove";
@@ -11935,8 +11947,9 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
             this.call(() => Native.removeClipboard(item.id, this.token));
           });
           this.bindPressFeedback(edit);
+          this.bindPressFeedback(privateCopy);
           this.bindPressFeedback(remove);
-          row.append(preview2, edit, remove);
+          row.append(preview2, edit, privateCopy, remove);
           row.addEventListener("click", commit);
           list.append(row);
           return;

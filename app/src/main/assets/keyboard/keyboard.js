@@ -248,6 +248,8 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
         "算式有误": "Invalid expression",
         "计算结果超出范围": "Result is out of range",
         "编辑剪贴板": "Edit clipboard entry",
+        "私密": "Private",
+        "复制到私密剪贴板": "Copy to private clipboard",
         "剪贴板内容": "Clipboard text",
         "撤销删除": "Undo delete",
         "已保存": "Saved",
@@ -552,7 +554,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
         });
     }
 
-    const KEYBOARD_VERSION = '3.76.21';
+    const KEYBOARD_VERSION = '3.76.22';
     const PAIR_OPEN_SYMBOLS = new Set(['(', '（', '[', '【', '{', '《', '「', '『']);
     // #39-12 收口：整屏级互斥视图注册表（单一事实源）。统计浮层、
     // 定制面板两轮同款叠层事故的根因是互关调用散装在各个 toggle 里，
@@ -11030,16 +11032,16 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
                 return b;
             };
             // 布局照搜狗参照：↑ 跨三列；← 扩选 →；↓ 跨三列；
-            // 底行 行首|全选|行尾；第四列 删除/复制/剪切/粘贴。
+            // 底行 行首|删除|行尾；第四列 全选/复制/剪切/粘贴（用户裁定对调全选与删除）。
             cell('up', '↑', { arrow: true, aria: '光标上移' });
             cell('left', '←', { arrow: true, aria: '光标左移' });
             const sel = cell('sel', t("选择"), { aria: '选择' });
             cell('right', '→', { arrow: true, aria: '光标右移' });
             cell('down', '↓', { arrow: true, aria: '光标下移' });
-            cell('home', '|←', { aria: '光标到行首' });
             cell('all', t("全选"), { word: true, aria: '全选' });
-            cell('end', '→|', { aria: '光标到行尾' });
+            cell('home', '|←', { aria: '光标到行首' });
             cell('del', t("删除"), { word: true, aria: '删除' });
+            cell('end', '→|', { aria: '光标到行尾' });
             cell('copy', t("复制"), { word: true, aria: '复制' });
             cell('cut', t("剪切"), { word: true, aria: '剪切' });
             cell('paste', t("粘贴"), { word: true, aria: '粘贴' });
@@ -13607,6 +13609,15 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
                     edit.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 5 4 4M4 20l4-1 12-12a2.8 2.8 0 0 0-4-4L4 15z"/></svg>';
                     edit.hidden = phrasePicking || typeof Native.updateClipboard !== 'function';
                     edit.addEventListener('click', event => { event.stopPropagation(); this.openPanelEditor(item, 'clipboard'); });
+                    const privateCopy = document.createElement('button'); privateCopy.type = 'button';
+                    privateCopy.className = 'panel-edit panel-private-copy';
+                    privateCopy.textContent = t('私密');
+                    privateCopy.hidden = phrasePicking || typeof Native.copyClipboardItemToPrivate !== 'function';
+                    privateCopy.setAttribute('aria-label', t('复制到私密剪贴板'));
+                    privateCopy.addEventListener('click', event => {
+                        event.stopPropagation();
+                        this.call(() => Native.copyClipboardItemToPrivate(item.id, this.token));
+                    });
                     const remove = document.createElement('button'); remove.type = 'button';
                     remove.className = 'panel-remove';
                     remove.hidden = phrasePicking;
@@ -13616,8 +13627,8 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
                         event.stopPropagation();
                         this.call(() => Native.removeClipboard(item.id, this.token));
                     });
-                    this.bindPressFeedback(edit); this.bindPressFeedback(remove);
-                    row.append(preview, edit, remove);
+                    this.bindPressFeedback(edit); this.bindPressFeedback(privateCopy); this.bindPressFeedback(remove);
+                    row.append(preview, edit, privateCopy, remove);
                     // Native clicks only: bindTouch's preventDefault would kill
                     // panel scrolling AND bubble a second row click on remove taps
                     // .
