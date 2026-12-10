@@ -3500,6 +3500,7 @@ body[data-floating="on"] .t9-group.t9-cjk { font-size: 13px; }
 .panel-edit, button.panel-remove { flex: none; width: 28px; height: 28px; padding: 4px;
     border: 0; border-radius: 50%; background: transparent; color: var(--muted); }
 .panel-edit { display: flex; align-items: center; justify-content: center; }
+.panel-private-copy { width: auto; min-width: 40px; padding: 4px 6px; font-size: 11px; }
 body.panel-small-icons .panel-edit svg,
 body.panel-small-icons .panel-remove svg { width: 10px; height: 10px; }
 .panel-edit:active, button.panel-remove:active { background: var(--pressed); }
