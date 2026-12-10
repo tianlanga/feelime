@@ -3500,7 +3500,6 @@ body[data-floating="on"] .t9-group.t9-cjk { font-size: 13px; }
 .panel-edit, button.panel-remove { flex: none; width: 28px; height: 28px; padding: 4px;
     border: 0; border-radius: 50%; background: transparent; color: var(--muted); }
 .panel-edit { display: flex; align-items: center; justify-content: center; }
-.panel-private-copy { width: auto; min-width: 40px; padding: 4px 6px; font-size: 11px; }
 body.panel-small-icons .panel-edit svg,
 body.panel-small-icons .panel-remove svg { width: 10px; height: 10px; }
 .panel-edit:active, button.panel-remove:active { background: var(--pressed); }
@@ -3576,3 +3575,45 @@ body.landscape .calc-result-row { min-height: 42px; }
 body.landscape .calc-expression { font-size: 15px; }
 body.landscape #calculatorResult { font-size: 21px; }
 body.landscape .calc-key { font-size: 22px; }
+
+/* Phrase group controls are independent from the scrolling phrase list. */
+#favoriteGroupBar { flex: 0 0 auto; padding: 2px 6px; }
+#favoriteGroupChips { display: flex; overflow-x: auto; white-space: nowrap; }
+#favoriteGroupChips button { flex: 0 0 auto; }
+#phraseCardGroupRow { align-items: center; min-width: 0; }
+#phraseCardGroupLabel { flex-shrink: 0; }
+#phraseCardGroupChips { white-space: nowrap; }
+#phraseCardGroupChips button { min-height: 28px; }
+#phraseCard[data-editor="favorite-group"] .pc-code-label,
+#phraseCard[data-editor="favorite-group"] .pc-code-row { display: none; }
+#phraseCardGroupRow[hidden] { display: none; }
+@media (max-height: 420px) {
+    body.landscape #phraseCard #phraseCardGroupRow { grid-column: 2; grid-row: 3; }
+}
+
+#clipboardEditTools { margin-top: 6px; }
+.clipboard-tool-line { display: flex; gap: 4px; margin-bottom: 4px; overflow-x: auto; white-space: nowrap; }
+.clipboard-tool-line button { min-height: 28px; }
+#clipboardSaveCopy[hidden] { display: none; }
+@media (max-height: 420px) {
+    body.landscape #phraseCard[data-editor="clipboard"] #clipboardCardInput { height: 48px; min-height: 40px; }
+}
+
+#phraseCardActions[hidden], #clipboardExtractPicker[hidden] { display: none; }
+#clipboardExtractTokens { display: flex; flex-wrap: wrap; gap: 4px; overflow-y: auto; max-height: 86px; margin: 4px 0; }
+#clipboardExtractTokens button { min-height: 28px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#clipboardExtractPreview { overflow: hidden; text-overflow: ellipsis; white-space: pre; font-size: 12px; margin-bottom: 4px; }
+#clipboardExtractPage { flex: 0 0 auto; align-self: center; font-size: 12px; }
+#phraseCard.clipboard-extracting #clipboardCardInput { height: 44px; min-height: 36px; }
+@media (max-height: 420px) {
+    #clipboardExtractTokens { max-height: 52px; }
+}
+
+#privateClipboardButton { align-self: flex-start; margin: 0 8px 4px; min-height: 28px; }
+
+#phraseDraftClipboard { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; min-width: 0; }
+#phraseDraftClipboard[hidden], #phraseDraftCopy[hidden] { display: none; }
+#phraseDraftClipboard button { min-height: 28px; }
+@media (max-height: 420px) {
+    body.landscape #phraseDraftClipboard { grid-column: 1; grid-row: 3; margin-top: 0; }
+}

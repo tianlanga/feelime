@@ -113,8 +113,10 @@
                       placeholder="输入常用内容" data-i18n-placeholder="输入常用内容" aria-label="常用语内容" data-i18n-aria-label="常用语内容"></textarea>
             <textarea id="clipboardCardInput" class="phrase-input pc-input" rows="4" hidden
                       placeholder="剪贴板内容" data-i18n-placeholder="剪贴板内容" aria-label="剪贴板内容" data-i18n-aria-label="剪贴板内容"></textarea>
-            <!-- issue #19 的「从剪贴板粘贴」按钮已撤下：工具栏剪贴板面板
-                 本就支持选历史条目上屏，编辑卡不再放第二条通道。 -->
+            <div id="phraseDraftClipboard" hidden>
+                <button id="phraseDraftCopy" class="kaomoji-chip" type="button" data-i18n="复制正文">复制正文</button>
+                <button id="phraseDraftPaste" class="kaomoji-chip" type="button" data-i18n="从剪贴板粘贴">从剪贴板粘贴</button>
+            </div>
             <label class="pc-code-label" for="phraseCardCode"><span data-i18n="输入码">输入码</span> <small data-i18n="留空时自动生成">留空时自动生成</small></label>
             <!-- The code field shares one row with the rank stepper -
                  the code input narrows and the freed space holds 位次 -/+. -->
@@ -128,7 +130,36 @@
                     <span class="pc-rank-label" data-i18n="位次">位次</span>
                 </span>
             </div>
-            <div class="pc-actions">
+            <div id="phraseCardGroupRow" class="pc-code-label" hidden>
+                <span id="phraseCardGroupLabel" data-i18n="短语分组">短语分组</span>
+                <div id="phraseCardGroupChips" class="kaomoji-tabs" role="group" aria-labelledby="phraseCardGroupLabel"></div>
+            </div>
+            <div id="clipboardEditTools" hidden>
+                <div class="clipboard-tool-line" role="group" aria-label="提取类型" data-i18n-aria-label="提取类型">
+                    <button type="button" class="kaomoji-chip" data-clip-filter="digits" aria-pressed="false" data-i18n="数字">数字</button>
+                    <button type="button" class="kaomoji-chip" data-clip-filter="latin" aria-pressed="false" data-i18n="字母">字母</button>
+                    <button type="button" class="kaomoji-chip" data-clip-filter="other" aria-pressed="false" data-i18n="文字">文字</button>
+                    <button type="button" class="kaomoji-chip" id="clipboardExtract" data-i18n="提取">提取</button>
+                </div>
+                <div class="clipboard-tool-line">
+                    <button type="button" class="kaomoji-chip" id="clipboardRemoveSpaces" data-i18n="去空格">去空格</button>
+                    <button type="button" class="kaomoji-chip" id="clipboardSplitSymbols" data-i18n="按符号分行">按符号分行</button>
+                    <button type="button" class="kaomoji-chip" id="clipboardUndoEdit" data-i18n="撤销处理">撤销处理</button>
+                </div>
+            </div>
+            <section id="clipboardExtractPicker" hidden aria-label="选择保留片段" data-i18n-aria-label="选择保留片段">
+                <div id="clipboardExtractTokens" role="group" aria-label="选择保留片段" data-i18n-aria-label="选择保留片段"></div>
+                <div id="clipboardExtractPreview" aria-live="polite"></div>
+                <div class="clipboard-tool-line">
+                    <button type="button" class="kaomoji-chip" id="clipboardExtractPrev" data-i18n="上一页">上一页</button>
+                    <span id="clipboardExtractPage"></span>
+                    <button type="button" class="kaomoji-chip" id="clipboardExtractNext" data-i18n="下一页">下一页</button>
+                    <button type="button" class="kaomoji-chip" id="clipboardExtractCancel" data-i18n="取消">取消</button>
+                    <button type="button" class="kaomoji-chip active" id="clipboardExtractApply" data-i18n="应用提取">应用提取</button>
+                </div>
+            </section>
+            <div class="pc-actions" id="phraseCardActions">
+                <button id="clipboardSaveCopy" class="pc-btn pc-ghost" type="button" hidden data-i18n="另存">另存</button>
                 <button id="phraseCardCancel" class="pc-btn pc-ghost" aria-label="取消" data-i18n-aria-label="取消" data-i18n="取消">取消</button>
                 <button id="phraseCardSave" class="pc-btn pc-main" aria-label="保存" data-i18n-aria-label="保存" data-i18n="保存">保存</button>
             </div>
@@ -379,7 +410,6 @@
                  分类条（右侧固定 × 收起），列表区整幅给网格。 -->
             <div id="kaomojiTabs" class="kaomoji-tabs" hidden></div>
             <button id="panelUndoDelete" class="panel-action" hidden data-i18n="撤销删除">撤销删除</button>
-            <button id="panelReadSystem" class="panel-action" aria-label="读取系统剪贴板" data-i18n-aria-label="读取系统剪贴板" data-i18n="读取系统">读取系统</button>
             <button id="panelClear" class="panel-action" aria-label="清空剪贴板" data-i18n-aria-label="清空剪贴板" data-i18n="清空">清空</button>
             <button id="panelManage" class="panel-action" aria-label="添加常用语" data-i18n-aria-label="添加常用语" hidden data-i18n="＋添加">＋添加</button>
             <!-- #39-4 定稿：面板头右侧唯一的关闭钮，× 图标回主键盘
@@ -391,6 +421,8 @@
                 </svg>
             </button>
         </div>
+        <button id="privateClipboardButton" class="panel-action" type="button" hidden data-i18n="私密剪贴板">私密剪贴板</button>
+        <div id="favoriteGroupBar" hidden><div id="favoriteGroupChips" class="kaomoji-tabs"></div></div>
         <div id="panelList"></div>
         <div id="panelEmpty" hidden></div>
     </section>
