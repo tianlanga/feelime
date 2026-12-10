@@ -1,6 +1,8 @@
 package com.feelime.ime
 
 import android.Manifest
+import android.content.ClipDescription
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.media.AudioManager
@@ -19,13 +21,6 @@ import android.text.InputType
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
-import android.view.Gravity
-import android.view.WindowManager
-import android.widget.Button
-import android.widget.LinearLayout
-import android.widget.TextView
-import android.widget.Toast
-import com.feelime.ime.panel.PrivateClipboard
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputMethodManager
@@ -62,16 +57,6 @@ class FeelimeService : InputMethodService(), AsrEngine.Listener, InkEngineListen
     private var handwritingEngine: InkEngine? = null
     private lateinit var editorPort: InputConnectionEditorPort
     private lateinit var coordinator: TextInputCoordinator
-    private val privateClip = PrivateClipboard { android.os.SystemClock.elapsedRealtime() }
-    private var privateClipPanel: View? = null
-    private var privateClipLabel: PrivateClipPreview? = null
-    private var privateClipStatus: TextView? = null
-    private var privateClipPaste: Button? = null
-    private var privateClipClear: Button? = null
-    private var privateClipSecureWindow: android.view.Window? = null
-    private var privateClipRequest = 0L
-    private val maskPrivateClip = Runnable { refreshPrivateClipPanel() }
-    private val expirePrivateClip = Runnable { clearPrivateClip() }
     private lateinit var clipboardStore: com.feelime.ime.panel.ClipboardStore
     private lateinit var favoritesStore: com.feelime.ime.panel.FavoritesStore
     private val favoritesListener: () -> Unit = { main.post { pushFavorites() } }
@@ -1371,7 +1356,6 @@ class FeelimeService : InputMethodService(), AsrEngine.Listener, InkEngineListen
     }
 
     override fun onCreateInputView(): View {
-        closePrivateClipPanel()
         pageToken = newToken()
         pageReady = false
         // #55 页面换代（冷启/热更重载）：新 JS 实例的悬浮态是内存态
@@ -1554,7 +1538,6 @@ class FeelimeService : InputMethodService(), AsrEngine.Listener, InkEngineListen
     }
 
     override fun onWindowHidden() {
-        closePrivateClipPanel()
         super.onWindowHidden()
         InputStats.flush(applicationContext)
         // 键盘收起取证（录屏 13s 收起 3 次）：hide 不是孤立事件，归因看
@@ -1583,16 +1566,6 @@ class FeelimeService : InputMethodService(), AsrEngine.Listener, InkEngineListen
      */
     override fun onComputeInsets(outInsets: android.inputmethodservice.InputMethodService.Insets) {
         super.onComputeInsets(outInsets)
-        privateClipPanel?.let { panel ->
-            val bounds = IntArray(2)
-            panel.getLocationInWindow(bounds)
-            outInsets.touchableInsets = android.inputmethodservice.InputMethodService.Insets.TOUCHABLE_INSETS_REGION
-            outInsets.touchableRegion.set(bounds[0], bounds[1], bounds[0] + panel.width, bounds[1] + panel.height)
-            val top = if (floatingActive) window?.window?.decorView?.height ?: 0 else floatBandPx().coerceAtLeast(0)
-            outInsets.contentTopInsets = top
-            outInsets.visibleTopInsets = top
-            return
-        }
         if (floatingActive) {
             // #55 悬浮：零占位（insets=decor 高 → 宿主可用区不受限，
             // 不能设 0——那表达整窗从顶占用），触摸只保留卡片∪把手
@@ -1748,7 +1721,6 @@ class FeelimeService : InputMethodService(), AsrEngine.Listener, InkEngineListen
     }
 
     override fun onFinishInput() {
-        closePrivateClipPanel()
         super.onFinishInput()
         // 同编辑器收起再弹出不丢成对归属（2026-11-21）：暂存而非丢弃，
         // 由下一次 onStartInput 的编辑器身份判定是否复活。
@@ -1759,7 +1731,6 @@ class FeelimeService : InputMethodService(), AsrEngine.Listener, InkEngineListen
     }
 
     override fun onUnbindInput() {
-        closePrivateClipPanel()
         super.onUnbindInput()
         coordinator.onUntrackedEditorMutation()
         hwInputGeneration += 1
@@ -1770,7 +1741,6 @@ class FeelimeService : InputMethodService(), AsrEngine.Listener, InkEngineListen
         info?.let { "${it.packageName}/${it.inputType}/${it.fieldId}" }
 
     override fun onStartInput(attribute: EditorInfo?, restarting: Boolean) {
-        closePrivateClipPanel()
         super.onStartInput(attribute, restarting)
         inputConnectionGeneration += 1
         // #H：输入会话换代——归属表/武装/切换门闩清空，在途 hw 桥调用
@@ -1884,7 +1854,6 @@ class FeelimeService : InputMethodService(), AsrEngine.Listener, InkEngineListen
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
-        closePrivateClipPanel()
         Diagnostics.log("ui", "inputViewHidden finishing=$finishingInput")
         inputConnectionGeneration += 1
         // #H：视图隐藏作废按压归属与 Shift 武装（design §5.2——组合与
@@ -1977,8 +1946,6 @@ class FeelimeService : InputMethodService(), AsrEngine.Listener, InkEngineListen
     }
 
     override fun onDestroy() {
-        closePrivateClipPanel()
-        clearPrivateClip()
         associationContextGeneration += 1
         associationGeneration += 1
         cancelAssociation?.invoke()
@@ -2038,7 +2005,6 @@ class FeelimeService : InputMethodService(), AsrEngine.Listener, InkEngineListen
     private fun reloadKeyboardFiles() = onMain {
         val active = KeyboardUpdateCenter.activeKeyboard(this)
         if (active.revision == servedRevision) return@onMain
-        closePrivateClipPanel()
         servedRevision = active.revision
         assetStore = KeyboardAssetStore(active.dir)
         pageToken = newToken()
@@ -2985,7 +2951,6 @@ class FeelimeService : InputMethodService(), AsrEngine.Listener, InkEngineListen
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
-        if (keyCode == KeyEvent.KEYCODE_BACK && privateClipPanel != null) return true
         // #H 验收打点：决策表入口的全貌（每键一条，正常输入零风险——
         // 只在 diag 开启时落盘，Diagnostics.log 自带开关）。
         Diagnostics.log("hwkey",
@@ -3074,10 +3039,6 @@ class FeelimeService : InputMethodService(), AsrEngine.Listener, InkEngineListen
     }
 
     override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
-        if (keyCode == KeyEvent.KEYCODE_BACK && privateClipPanel != null) {
-            closePrivateClipPanel()
-            return true
-        }
         val set = hwPressedKeys[event.deviceId]
         set?.remove(keyCode)
         // Shift 单按触发：武装命中（同设备+同 downTime+600ms 窗+集合空+
@@ -3425,246 +3386,6 @@ class FeelimeService : InputMethodService(), AsrEngine.Listener, InkEngineListen
             evaluate("window.Feelime && window.Feelime.onClipboard && window.Feelime.onClipboard($payload)")
     }
 
-    /** Never put the clear text in a TextView's text, content description,
-     * accessibility events or view state. Paint it only inside the secure window. */
-    private inner class PrivateClipPreview : TextView(this@FeelimeService) {
-        var revealed = false
-            set(value) {
-                field = value
-                invalidate()
-            }
-
-        override fun onDraw(canvas: android.graphics.Canvas) {
-            if (!revealed || !privateClip.use { chars ->
-                val available = (width - paddingLeft - paddingRight).toFloat().coerceAtLeast(0f)
-                if (available == 0f) return@use
-                val lineHeight = paint.fontSpacing
-                var offset = 0
-                for (line in 0..2) {
-                    if (offset >= chars.size) break
-                    var count = paint.breakText(chars, offset, chars.size - offset, available, null)
-                    if (count > 0 && Character.isHighSurrogate(chars[offset + count - 1])) count--
-                    if (count <= 0) break
-                    val end = offset + count
-                    val more = line == 2 && end < chars.size
-                    val x = paddingLeft.toFloat()
-                    val y = paddingTop - paint.ascent() + lineHeight * line
-                    if (more) {
-                        val ellipsisWidth = paint.measureText("…")
-                        count = paint.breakText(chars, offset, count, (available - ellipsisWidth).coerceAtLeast(0f), null)
-                        if (count > 0 && Character.isHighSurrogate(chars[offset + count - 1])) count--
-                        canvas.drawText("…", x + paint.measureText(chars, offset, count), y, paint)
-                    }
-                    if (count > 0) canvas.drawText(chars, offset, count, x, y, paint)
-                    offset = end
-                }
-            }) super.onDraw(canvas)
-        }
-    }
-
-    private fun privateClipToast(message: Int) = Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
-
-    private fun refreshPrivateClipPanel() {
-        main.removeCallbacks(maskPrivateClip)
-        val available = privateClip.hasValue()
-        privateClipLabel?.apply {
-            revealed = false
-            text = if (available) "********" else getString(R.string.private_clip_empty)
-            isLongClickable = available
-            contentDescription = if (available) getString(R.string.private_clip_masked) else null
-        }
-        privateClipPaste?.isEnabled = available
-        privateClipClear?.isEnabled = available
-    }
-
-    private fun clearPrivateClip() {
-        privateClipRequest += 1
-        main.removeCallbacks(expirePrivateClip)
-        privateClip.clear()
-        refreshPrivateClipPanel()
-    }
-
-    private fun closePrivateClipPanel() {
-        privateClipRequest += 1
-        main.removeCallbacks(maskPrivateClip)
-        privateClipLabel?.revealed = false
-        privateClipLabel = null
-        privateClipStatus = null
-        privateClipPaste = null
-        privateClipClear = null
-        privateClipPanel?.let { (it.parent as? ViewGroup)?.removeView(it) }
-        privateClipPanel = null
-        privateClipSecureWindow?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
-        privateClipSecureWindow = null
-        inputViewHost?.requestLayout()
-    }
-
-    private fun setPrivateClipStatus(message: Int) {
-        privateClipStatus?.setText(message)
-    }
-
-    private fun openPrivateClipboard() {
-        if (!isInputViewShown || panelInputActive || panelInputRequested || privateClipPanel != null) return
-        val host = inputViewHost ?: return
-        val imeWindow = window?.window ?: return
-        if (currentInputConnection == null) return
-        val generation = inputConnectionGeneration
-        val panel = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_HORIZONTAL
-            setBackgroundColor(Color.rgb(38, 42, 48))
-            setPadding(dp(6), dp(4), dp(6), dp(18))
-            isClickable = true
-            filterTouchesWhenObscured = true
-        }
-        fun label(res: Int) = TextView(this).apply {
-            setText(res)
-            setTextColor(Color.WHITE)
-            gravity = Gravity.CENTER
-            setPadding(dp(4), dp(3), dp(4), dp(3))
-        }
-        panel.addView(label(R.string.private_clip_title))
-        val content = PrivateClipPreview().apply {
-            textSize = 17f
-            setTextColor(Color.WHITE)
-            gravity = Gravity.CENTER
-            setPadding(dp(4), dp(3), dp(4), dp(3))
-            minLines = 3
-            maxLines = 3
-            isSaveEnabled = false
-            importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
-            if (Build.VERSION.SDK_INT >= 29) importantForContentCapture = View.IMPORTANT_FOR_CONTENT_CAPTURE_NO
-            filterTouchesWhenObscured = true
-            setOnLongClickListener {
-                // Reveal only in this non-selectable native view; accessibility
-                // and WebView never receive its clear text.
-                if (privateClip.hasValue()) {
-                    main.removeCallbacks(maskPrivateClip)
-                    revealed = true
-                    main.postDelayed(maskPrivateClip, 3000L)
-                }
-                true
-            }
-        }
-        privateClipLabel = content
-        panel.addView(content, LinearLayout.LayoutParams(-1, -2))
-        privateClipStatus = label(R.string.private_clip_select_hint).apply {
-            textSize = 12f
-            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
-            minLines = 2
-        }
-        panel.addView(privateClipStatus, LinearLayout.LayoutParams(-1, -2))
-        val actions = LinearLayout(this).apply { gravity = Gravity.CENTER; isBaselineAligned = false }
-        fun action(res: Int, row: LinearLayout = actions, click: () -> Unit): Button = Button(this).apply {
-            setText(res)
-            isAllCaps = false
-            minWidth = 0
-            minimumWidth = 0
-            setPadding(dp(2), 0, dp(2), 0)
-            textSize = 12f
-            filterTouchesWhenObscured = true
-            setOnClickListener { click() }
-            row.addView(this, LinearLayout.LayoutParams(0, dp(42), 1f))
-        }
-        val copyActions = LinearLayout(this).apply { isBaselineAligned = false }
-        action(R.string.private_clip_select_all, copyActions) { selectAllForPrivateClip(generation) }
-        action(R.string.private_clip_copy, copyActions) { capturePrivateClip(generation) }
-        panel.addView(copyActions, LinearLayout.LayoutParams(-1, -2))
-        privateClipPaste = action(R.string.private_clip_paste) {
-            currentInputConnection?.let { pastePrivateClip(it, generation) }
-        }
-        privateClipClear = action(R.string.private_clip_clear) {
-            clearPrivateClip()
-            setPrivateClipStatus(R.string.private_clip_select_hint)
-        }
-        action(android.R.string.cancel) { closePrivateClipPanel() }
-        panel.addView(actions, LinearLayout.LayoutParams(-1, -2))
-        // Never show clear text in a capturable window. Remove only the flag
-        // that this panel added, once its text/view have been removed.
-        if ((imeWindow.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE) == 0) {
-            imeWindow.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-            privateClipSecureWindow = imeWindow
-        }
-        privateClipPanel = panel
-        host.addView(panel, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
-        host.requestLayout()
-        refreshPrivateClipPanel()
-    }
-
-    private fun selectAllForPrivateClip(generation: Long) {
-        if (generation != inputConnectionGeneration || privateClipPanel == null || !isInputViewShown ||
-            panelInputActive || panelInputRequested) return
-        val connection = currentInputConnection ?: return
-        privateClipRequest += 1
-        coordinator.onUntrackedEditorMutation()
-        val sent = runCatching { connection.performContextMenuAction(android.R.id.selectAll) }.getOrDefault(false)
-        setPrivateClipStatus(if (sent) R.string.private_clip_selection_requested else R.string.private_clip_select_failed)
-    }
-
-    private fun capturePrivateClip(generation: Long) {
-        val connection = currentInputConnection ?: return setPrivateClipStatus(R.string.private_clip_editor_changed)
-        if (privateClipPanel == null || !isInputViewShown || inputConnectionGeneration != generation ||
-            panelInputActive || panelInputRequested) return setPrivateClipStatus(R.string.private_clip_editor_changed)
-        val selection = hostSelectionSeq
-        val hasSelection = hostSelectionStart >= 0 && hostSelectionEnd >= 0 && hostSelectionStart != hostSelectionEnd
-        val request = ++privateClipRequest
-        setPrivateClipStatus(R.string.private_clip_reading)
-        var complete = false
-        main.postDelayed({
-            if (!complete && request == privateClipRequest) {
-                complete = true
-                setPrivateClipStatus(R.string.private_clip_timeout)
-            }
-        }, 2500L)
-        cursorQueryExecutor.execute {
-            // Ask only for the existing selection, without styles. Do not fall
-            // back to surrounding text, extracted-field reads, or system Copy.
-            val chars = runCatching {
-                connection.getSelectedText(0)?.let { selected ->
-                    if (selected.length in 1..PrivateClipboard.MAX_LENGTH)
-                        CharArray(selected.length) { selected[it] } else null
-                }
-            }.getOrNull()
-            main.post {
-                try {
-                    if (complete || request != privateClipRequest || privateClipPanel == null) return@post
-                    complete = true
-                    if (!isInputViewShown || currentInputConnection !== connection || inputConnectionGeneration != generation ||
-                        hostSelectionSeq != selection || panelInputActive || panelInputRequested) {
-                        setPrivateClipStatus(R.string.private_clip_editor_changed)
-                    } else {
-                        if (chars != null && chars.none { it == '\u0000' }) {
-                            privateClip.replace(chars)
-                            main.removeCallbacks(expirePrivateClip)
-                            main.postDelayed(expirePrivateClip, PrivateClipboard.LIFETIME_MS)
-                            refreshPrivateClipPanel()
-                            setPrivateClipStatus(R.string.private_clip_saved_hint)
-                        } else setPrivateClipStatus(if (hasSelection) R.string.private_clip_unavailable else R.string.private_clip_no_selection)
-                    }
-                } finally {
-                    chars?.fill('\u0000')
-                }
-            }
-        }
-    }
-
-    private fun pastePrivateClip(connection: InputConnection, generation: Long) {
-        if (privateClipPanel == null || !isInputViewShown || panelInputActive || panelInputRequested ||
-            currentInputConnection !== connection || inputConnectionGeneration != generation) return
-        if (coordinator.composingLive || state != VoiceState.IDLE) {
-            privateClipToast(R.string.private_clip_finish_input)
-            return
-        }
-        // Synchronous, direct to this connection: no engine queue, learning,
-        // typing statistics, WebView callback, or system ClipboardManager.
-        val available = privateClip.use { chars ->
-            coordinator.onExternalEditorMutation()
-            if (runCatching { connection.commitText(String(chars), 1) }.getOrDefault(false)) closePrivateClipPanel()
-            else privateClipToast(R.string.private_clip_rejected)
-        }
-        if (!available) refreshPrivateClipPanel()
-    }
-
     private fun pushClipboard(suggest: Boolean = false) {
         // Password fields get an empty list: password managers' copied content
         // must not be renderable on screen while a sensitive editor is focused.
@@ -3688,17 +3409,15 @@ class FeelimeService : InputMethodService(), AsrEngine.Listener, InkEngineListen
     }
 
     private fun pushFavorites() {
-        val (items, groups) = favoritesStore.snapshot()
         val payload = JSONObject().put(
             "items",
             JSONArray().apply {
-                items.forEach { item ->
+                favoritesStore.items().forEach { item ->
                     put(JSONObject().put("id", item.id).put("time", item.time)
-                        .put("text", item.text).put("code", item.code).put("rank", item.rank).put("groupId", item.groupId))
+                        .put("text", item.text).put("code", item.code).put("rank", item.rank))
                 }
             },
         )
-        payload.put("groups", com.feelime.ime.panel.FavoriteGroups.json(groups))
         evaluate("window.Feelime && window.Feelime.onFavorites && window.Feelime.onFavorites($payload)")
     }
 
@@ -4254,11 +3973,6 @@ class FeelimeService : InputMethodService(), AsrEngine.Listener, InkEngineListen
             }
             onMain {
                 val connection = currentInputConnection ?: return@onMain
-                if (isSensitiveEditor() && (id == android.R.id.copy || id == android.R.id.cut)) {
-                    openPrivateClipboard()
-                    if (privateClipPanel != null && id == android.R.id.copy) capturePrivateClip(inputConnectionGeneration)
-                    return@onMain
-                }
                 if (id != android.R.id.copy) coordinator.onUntrackedEditorMutation()
                 connection.performContextMenuAction(id)
             }
@@ -5694,29 +5408,6 @@ class FeelimeService : InputMethodService(), AsrEngine.Listener, InkEngineListen
         }
 
         @JavascriptInterface
-        fun favoritesSaveGrouped(id: String, text: String, code: String, rank: Int, groupId: String, token: String) = guarded(token, limited = true) {
-            if (id.length > 64 || text.length !in 1..200 || code.length > 12 || rank !in 1..99 || groupId.length > 16) return@guarded
-            val saved = if (id.isEmpty()) favoritesStore.add(text, code, rank, groupId)
-                else favoritesStore.update(id, text, code, rank, groupId)
-            if (!saved) evaluate("window.Feelime.onFavoriteGroupError && window.Feelime.onFavoriteGroupError()")
-        }
-
-        @JavascriptInterface
-        fun favoritesChangeGroup(id: String, name: String, remove: Boolean, token: String) = guarded(token, limited = true) {
-            if (id.length > 16 || name.length > 32) return@guarded
-            if (!favoritesStore.changeGroup(id, name, remove))
-                evaluate("window.Feelime.onFavoriteGroupError && window.Feelime.onFavoriteGroupError()")
-        }
-
-        @JavascriptInterface
-        fun favoritesReorderGroup(groupId: String, order: String, token: String) = guarded(token, limited = true) {
-            if (groupId.length > 16 || order.length > 14_000) return@guarded
-            val array = runCatching { JSONArray(order) }.getOrNull() ?: return@guarded
-            if (array.length() > 200) return@guarded
-            favoritesStore.reorderGroup(groupId, (0 until array.length()).map { array.optString(it) })
-        }
-
-        @JavascriptInterface
         fun favoritesRemove(id: String, token: String) = guarded(token, limited = false) {
             if (id.isEmpty() || id.length > 64) {
                 rejectedCalls += 1
@@ -5836,22 +5527,58 @@ class FeelimeService : InputMethodService(), AsrEngine.Listener, InkEngineListen
                 onMain { coordinator.deleteCandidate(candidateId) }
             }
 
-        /** Only explicit copies from the open phrase editor use the system clipboard. */
-        @JavascriptInterface
-        fun copyPhraseDraft(text: String, token: String) = guarded(token, limited = true) {
-            if (!isInputViewShown || !panelInputRequested || isSensitiveEditor() ||
-                !isValidCommitPayload(text, 200) || text.length > 200) return@guarded
-            val success = runCatching {
-                val manager = getSystemService(android.content.ClipboardManager::class.java) ?: return@runCatching false
-                manager.setPrimaryClip(android.content.ClipData.newPlainText("Feelime", text))
-                true
-            }.getOrDefault(false)
-            evaluate("window.Feelime && window.Feelime.onPhraseDraftCopied && window.Feelime.onPhraseDraftCopied($success)")
-        }
-
         @JavascriptInterface
         fun getClipboard(token: String) = guarded(token, limited = false) {
             onMain { pushClipboard() }
+        }
+
+        /** Explicitly import the current system clipboard into Feelime history.
+         * This is separate from passive capture so users can recover content
+         * copied while the IME was hidden. */
+        @JavascriptInterface
+        fun readSystemClipboard(token: String) = guarded(token, limited = true) {
+            onMain {
+                if (isSensitiveEditor()) return@onMain
+                val manager = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                val clip = manager?.primaryClip
+                val emptyMessage = com.feelime.ime.t(applicationContext, "系统剪贴板为空", "System clipboard is empty")
+                if (clip == null || clip.itemCount == 0 ||
+                    clip.description.extras?.getBoolean(ClipDescription.EXTRA_IS_SENSITIVE, false) == true) {
+                    evaluate("window.Feelime && window.Feelime.showToast && window.Feelime.showToast(${JSONObject.quote(emptyMessage)})")
+                    return@onMain
+                }
+                val text = clip.getItemAt(0).coerceToText(applicationContext)?.toString().orEmpty()
+                if (text.isEmpty()) {
+                    evaluate("window.Feelime && window.Feelime.showToast && window.Feelime.showToast(${JSONObject.quote(emptyMessage)})")
+                    return@onMain
+                }
+                if (clipboardStore.record(text)) {
+                    pushClipboard()
+                    val importedMessage = com.feelime.ime.t(applicationContext, "已读取系统剪贴板", "System clipboard imported")
+                    evaluate("window.Feelime && window.Feelime.showToast && window.Feelime.showToast(${JSONObject.quote(importedMessage)})")
+                }
+            }
+        }
+
+        /** Copy one history item back to the system clipboard as sensitive. */
+        @JavascriptInterface
+        fun copyClipboardPrivate(id: String, token: String) = guarded(token, limited = true) {
+            if (!isPanelId(id)) {
+                rejectedCalls += 1
+                return@guarded
+            }
+            onMain {
+                val text = clipboardStore.itemById(id)?.text ?: return@onMain
+                runCatching {
+                    val clip = android.content.ClipData.newPlainText("feelime", text)
+                    if (Build.VERSION.SDK_INT >= 33) {
+                        clip.description.extras = android.os.PersistableBundle().apply {
+                            putBoolean(android.content.ClipDescription.EXTRA_IS_SENSITIVE, true)
+                        }
+                    }
+                    (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(clip)
+                }
+            }
         }
 
         @JavascriptInterface
@@ -5891,24 +5618,6 @@ class FeelimeService : InputMethodService(), AsrEngine.Listener, InkEngineListen
                 val result = JSONObject().put("requestId", requestId).put("success", success)
                 evaluate("window.Feelime && window.Feelime.onClipboardEdited && window.Feelime.onClipboardEdited($result)")
             }
-        }
-
-        @JavascriptInterface
-        fun saveClipboardCopy(id: String, text: String, requestId: Int, token: String) = guarded(token, limited = true) {
-            if (!isPanelId(id) || requestId <= 0) return@guarded
-            onMain {
-                val success = text.length <= 16 * 1024 * 1024 && !isSensitiveEditor() && clipboardStore.saveCopyNow(id, text)
-                pushClipboard()
-                val result = JSONObject().put("requestId", requestId).put("success", success)
-                evaluate("window.Feelime && window.Feelime.onClipboardEdited && window.Feelime.onClipboardEdited($result)")
-            }
-        }
-
-        // Bridge may open the native panel, but it can neither read nor request
-        // capture/reveal/paste of the value. Those require native button taps.
-        @JavascriptInterface
-        fun openPrivateClipboard(token: String) = guarded(token, limited = true) {
-            this@FeelimeService.openPrivateClipboard()
         }
 
         @JavascriptInterface
