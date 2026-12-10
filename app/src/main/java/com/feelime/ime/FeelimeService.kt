@@ -5538,12 +5538,17 @@ class FeelimeService : InputMethodService(), AsrEngine.Listener, InkEngineListen
         @JavascriptInterface
         fun readSystemClipboard(token: String) = guarded(token, limited = true) {
             onMain {
-                if (isSensitiveEditor()) return@onMain
+                // Explicit read is an intentional user action. Do not block it
+                // merely because the focused field is a password field: this
+                // is precisely where password-manager copies must be recoverable.
                 val manager = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                 val clip = manager?.primaryClip
                 val emptyMessage = com.feelime.ime.t(applicationContext, "系统剪贴板为空", "System clipboard is empty")
-                if (clip == null || clip.itemCount == 0 ||
-                    clip.description.extras?.getBoolean(ClipDescription.EXTRA_IS_SENSITIVE, false) == true) {
+                // This is an explicit user request, unlike passive history
+                // capture. Password managers intentionally mark their clip as
+                // sensitive, but it is still readable by the focused IME for
+                // the same reason the editor's Paste action can use it.
+                if (clip == null || clip.itemCount == 0) {
                     evaluate("window.Feelime && window.Feelime.showToast && window.Feelime.showToast(${JSONObject.quote(emptyMessage)})")
                     return@onMain
                 }

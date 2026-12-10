@@ -13484,7 +13484,7 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
                     edit.hidden = typeof Native.updateClipboard !== 'function';
                     edit.addEventListener('click', event => { event.stopPropagation(); this.openPanelEditor(item, 'clipboard'); });
                     const privateCopy = document.createElement('button'); privateCopy.type = 'button';
-                    privateCopy.className = 'panel-edit';
+                    privateCopy.className = 'panel-edit panel-private-copy';
                     privateCopy.textContent = '私密';
                     privateCopy.setAttribute('aria-label', t('复制到私密剪贴板'));
                     privateCopy.addEventListener('click', event => {
