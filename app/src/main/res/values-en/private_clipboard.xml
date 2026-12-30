@@ -23,4 +23,7 @@
     <string name="private_clip_timeout">Reading the selection timed out. Try again.</string>
     <string name="private_clip_editor_changed">The field or selection changed. Copy again.</string>
     <string name="private_clip_saved_hint">Saved. Long-press the stars to show the text for 3 seconds. Kept in memory for 5 minutes.</string>
+    <string name="private_clip_export">Copy to system</string>
+    <string name="private_clip_exported">Copied to the system clipboard. Other apps may read it subject to system rules.</string>
+    <string name="private_clip_export_failed">Could not copy to the system clipboard. The private copy was not cleared.</string>
 </resources>

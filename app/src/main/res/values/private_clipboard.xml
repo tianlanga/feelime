@@ -23,4 +23,7 @@
     <string name="private_clip_timeout">读取选区超时，请重试。</string>
     <string name="private_clip_editor_changed">输入框或选区已变化，请重新复制。</string>
     <string name="private_clip_saved_hint">已保存。长按星号显示 3 秒；内容仅在内存保留 5 分钟。</string>
+    <string name="private_clip_export">复制到系统</string>
+    <string name="private_clip_exported">已复制到系统剪贴板，其他应用可按系统规则读取。</string>
+    <string name="private_clip_export_failed">无法写入系统剪贴板，私密内容未清除。</string>
 </resources>

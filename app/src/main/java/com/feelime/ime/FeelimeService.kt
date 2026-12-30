@@ -67,6 +67,7 @@ class FeelimeService : InputMethodService(), AsrEngine.Listener, InkEngineListen
     private var privateClipLabel: PrivateClipPreview? = null
     private var privateClipStatus: TextView? = null
     private var privateClipPaste: Button? = null
+    private var privateClipExport: Button? = null
     private var privateClipClear: Button? = null
     private var privateClipSecureWindow: android.view.Window? = null
     private var privateClipRequest = 0L
@@ -3474,6 +3475,7 @@ class FeelimeService : InputMethodService(), AsrEngine.Listener, InkEngineListen
             contentDescription = if (available) getString(R.string.private_clip_masked) else null
         }
         privateClipPaste?.isEnabled = available
+        privateClipExport?.isEnabled = available
         privateClipClear?.isEnabled = available
     }
 
@@ -3491,6 +3493,7 @@ class FeelimeService : InputMethodService(), AsrEngine.Listener, InkEngineListen
         privateClipLabel = null
         privateClipStatus = null
         privateClipPaste = null
+        privateClipExport = null
         privateClipClear = null
         privateClipPanel?.let { (it.parent as? ViewGroup)?.removeView(it) }
         privateClipPanel = null
@@ -3599,6 +3602,7 @@ class FeelimeService : InputMethodService(), AsrEngine.Listener, InkEngineListen
         privateClipPaste = action(R.string.private_clip_paste) {
             currentInputConnection?.let { pastePrivateClip(it, generation) }
         }
+        privateClipExport = action(R.string.private_clip_export) { exportPrivateClip(generation) }
         privateClipClear = action(R.string.private_clip_clear) {
             clearPrivateClip()
             setPrivateClipStatus(R.string.private_clip_select_hint)
@@ -3668,6 +3672,25 @@ class FeelimeService : InputMethodService(), AsrEngine.Listener, InkEngineListen
                     chars?.fill('\u0000')
                 }
             }
+        }
+    }
+
+    /** Explicit native action; never exposes the private slot through the WebView bridge. */
+    private fun exportPrivateClip(generation: Long) {
+        if (generation != inputConnectionGeneration || privateClipPanel == null || !isInputViewShown ||
+            currentInputConnection == null || panelInputActive || panelInputRequested) return
+        val available = privateClip.use { chars ->
+            val copied = runCatching {
+                val manager = getSystemService(android.content.ClipboardManager::class.java) ?: return@runCatching false
+                // Deliberately ordinary text: the user chose to leave the private clipboard.
+                manager.setPrimaryClip(android.content.ClipData.newPlainText("Feelime", String(chars)))
+                true
+            }.getOrDefault(false)
+            setPrivateClipStatus(if (copied) R.string.private_clip_exported else R.string.private_clip_export_failed)
+        }
+        if (!available) {
+            refreshPrivateClipPanel()
+            setPrivateClipStatus(R.string.private_clip_empty)
         }
     }
 
