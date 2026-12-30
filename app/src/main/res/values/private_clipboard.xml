@@ -26,4 +26,7 @@
     <string name="private_clip_export">复制到系统</string>
     <string name="private_clip_exported">已复制到系统剪贴板，其他应用可按系统规则读取。</string>
     <string name="private_clip_export_failed">无法写入系统剪贴板，私密内容未清除。</string>
+    <string name="private_clip_history">复制到输入法</string>
+    <string name="private_clip_history_saved">已保存到输入法剪贴板历史，不随私密内容过期。</string>
+    <string name="private_clip_history_failed">无法写入输入法剪贴板，私密内容已保留。</string>
 </resources>

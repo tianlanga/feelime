@@ -150,7 +150,7 @@ class ClipboardStore(private val context: Context) {
         registered = false
     }
 
-    fun record(text: String): Boolean {
+    fun record(text: String, suggest: Boolean = true): Boolean {
         synchronized(prefs) {
             val items = PanelCodec.parse(prefs.getString(KEY, "").orEmpty())
             val next = PanelStoreOps.insert(
@@ -158,9 +158,14 @@ class ClipboardStore(private val context: Context) {
                 com.feelime.ime.InputExperiencePrefs.number(context, "clipboardBudgetMiB") * 1024 * 1024,
                 com.feelime.ime.InputExperiencePrefs.number(context, "clipboardMaxItems"),
             ) ?: return false
+            val captured = next.firstOrNull() ?: return false
             prefs.edit().putString(KEY, PanelCodec.serialize(next)).apply()
-            val captured = next.first()
-            suggestionPrefs.edit().putString("suggestion_pending", "${captured.id}:${captured.time}").apply()
+            if (suggest) {
+                suggestionPrefs.edit().putString("suggestion_pending", "${captured.id}:${captured.time}").apply()
+            } else {
+                // A private export belongs in history, not on the suggestion bar.
+                suggestionPrefs.edit().remove("suggestion_pending").apply()
+            }
         }
         // New content landed (listener or focus re-capture): let the
         // service push so an open clipboard panel hot-refreshes instead

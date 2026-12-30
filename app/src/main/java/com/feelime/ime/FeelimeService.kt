@@ -68,6 +68,7 @@ class FeelimeService : InputMethodService(), AsrEngine.Listener, InkEngineListen
     private var privateClipStatus: TextView? = null
     private var privateClipPaste: Button? = null
     private var privateClipExport: Button? = null
+    private var privateClipHistory: Button? = null
     private var privateClipClear: Button? = null
     private var privateClipSecureWindow: android.view.Window? = null
     private var privateClipRequest = 0L
@@ -3476,6 +3477,7 @@ class FeelimeService : InputMethodService(), AsrEngine.Listener, InkEngineListen
         }
         privateClipPaste?.isEnabled = available
         privateClipExport?.isEnabled = available
+        privateClipHistory?.isEnabled = available
         privateClipClear?.isEnabled = available
     }
 
@@ -3494,6 +3496,7 @@ class FeelimeService : InputMethodService(), AsrEngine.Listener, InkEngineListen
         privateClipStatus = null
         privateClipPaste = null
         privateClipExport = null
+        privateClipHistory = null
         privateClipClear = null
         privateClipPanel?.let { (it.parent as? ViewGroup)?.removeView(it) }
         privateClipPanel = null
@@ -3602,6 +3605,7 @@ class FeelimeService : InputMethodService(), AsrEngine.Listener, InkEngineListen
         privateClipPaste = action(R.string.private_clip_paste) {
             currentInputConnection?.let { pastePrivateClip(it, generation) }
         }
+        privateClipHistory = action(R.string.private_clip_history) { copyPrivateClipToHistory(generation) }
         privateClipExport = action(R.string.private_clip_export) { exportPrivateClip(generation) }
         privateClipClear = action(R.string.private_clip_clear) {
             clearPrivateClip()
@@ -3672,6 +3676,19 @@ class FeelimeService : InputMethodService(), AsrEngine.Listener, InkEngineListen
                     chars?.fill('\u0000')
                 }
             }
+        }
+    }
+
+    private fun copyPrivateClipToHistory(generation: Long) {
+        if (generation != inputConnectionGeneration || privateClipPanel == null || !isInputViewShown ||
+            currentInputConnection == null || panelInputActive || panelInputRequested) return
+        val available = privateClip.use { chars ->
+            val saved = runCatching { clipboardStore.record(String(chars), suggest = false) }.getOrDefault(false)
+            setPrivateClipStatus(if (saved) R.string.private_clip_history_saved else R.string.private_clip_history_failed)
+        }
+        if (!available) {
+            refreshPrivateClipPanel()
+            setPrivateClipStatus(R.string.private_clip_empty)
         }
     }
 

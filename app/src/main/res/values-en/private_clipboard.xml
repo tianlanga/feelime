@@ -26,4 +26,7 @@
     <string name="private_clip_export">Copy to system</string>
     <string name="private_clip_exported">Copied to the system clipboard. Other apps may read it subject to system rules.</string>
     <string name="private_clip_export_failed">Could not copy to the system clipboard. The private copy was not cleared.</string>
+    <string name="private_clip_history">Copy to IME</string>
+    <string name="private_clip_history_saved">Saved in keyboard history beyond private expiry.</string>
+    <string name="private_clip_history_failed">Could not save to keyboard history. Private copy retained.</string>
 </resources>
